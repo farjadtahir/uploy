@@ -1,6 +1,6 @@
 # Changes
 
-## 0.4.0 (not released)
+## 0.4.0
 
 * Guides, examples, security policy and release build script.
 * Tests that deploy over SSH and SFTP to a temporary server on your own computer.
