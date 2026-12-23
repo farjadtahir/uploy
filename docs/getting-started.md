@@ -28,6 +28,8 @@ ssh deploy@staging.example.com
 
 Connect once this way so your computer remembers the server key.
 
+SSH deploys need a Linux server. They do not work on a Mac server.
+
 ## 3. Set up the project
 
 Run this inside your project folder:
