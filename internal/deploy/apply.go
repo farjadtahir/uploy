@@ -337,7 +337,7 @@ func (s *Session) switchScript(id string) string {
 }
 
 func (s *Session) history(action, id string) string {
-	line := time.Now().UTC().Format(time.RFC3339) + " " + action + " " + id + " by " + Actor()
+	line := time.Now().UTC().Format(time.RFC3339) + " " + action + " " + id + " by " + s.by()
 	return "printf '%s\\n' " + remote.Quote(line) + " >> " + s.at(".uploy", "history") + "\n"
 }
 
@@ -348,7 +348,7 @@ func (s *Session) activate(ctx context.Context, p *Plan, id string) error {
 		return err
 	}
 	meta, err := json.Marshal(Release{ID: id, Previous: p.Previous, Commit: p.Commit, Dirty: p.Dirty,
-		By: Actor(), At: time.Now().UTC().Format(time.RFC3339), Files: p.Files})
+		By: s.by(), At: time.Now().UTC().Format(time.RFC3339), Files: p.Files})
 	if err != nil {
 		return err
 	}

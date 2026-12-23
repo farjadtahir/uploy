@@ -2,7 +2,7 @@
 
 Deploy web projects over SSH: see the plan, approve it, then apply it.
 
-This covers stages 1 and 2 of the plan: SSH, SFTP, FTPS and FTP deploys for Laravel, WordPress, PHP and static sites.
+This covers stages 1 to 3 of the plan: SSH, SFTP, FTPS and FTP deploys for Laravel, WordPress, PHP and static sites, with AI assistant support over MCP.
 
 ## Try it on your Mac
 
@@ -102,6 +102,45 @@ targets:
 
 `wp-config.php` and `wp-content/uploads` are never uploaded. Over SSH they live in `<path>/shared`; create `shared/wp-config.php` before the first deploy. The project should contain the whole site, not just a theme. The database is not deployed.
 
+## AI assistants (MCP)
+
+An assistant can inspect the project, check a server, plan, list releases, and ask to deploy or roll back. It cannot run commands of its own, and every deploy or rollback needs your approval.
+
+Trust the config once, and again after it changes:
+
+```sh
+uploy trust
+```
+
+Connect Claude Code from your project folder:
+
+```sh
+claude mcp add uploy -- uploy mcp --config "$PWD/uploy.yaml"
+```
+
+For the Claude desktop app, add this to its MCP server settings, using your own paths:
+
+```json
+{"mcpServers": {"uploy": {"command": "/usr/local/bin/uploy", "args": ["mcp", "--config", "/path/to/project/uploy.yaml"]}}}
+```
+
+Then ask, for example, "plan a deploy to staging". When the assistant asks to deploy, run this in your own terminal:
+
+```sh
+uploy approve
+```
+
+You see the plan and type the target name. The approval works once, for 15 minutes, and only for that exact plan. `uploy log` shows what was asked, approved and done.
+
+FTP and FTPS targets need the password from `password_env`, `password_file` or the Keychain, because the assistant connection cannot prompt.
+
+What this protects, and what it does not:
+
+* It controls an assistant that can only use these MCP tools.
+* An assistant that can also run shell commands on your computer runs as you. It could call `uploy deploy --yes` or imitate a terminal. Keep command approval switched on in that assistant.
+* Text that looks like a secret is removed from replies and the log. This cannot recognise every secret.
+* Planning never runs build commands. They run only when you approve.
+
 ## Scripts and CI
 
 ```sh
@@ -112,7 +151,7 @@ uploy deploy production --confirm production --rollback-on-failure
 
 ## Known limits
 
-* cPanel and MCP support are later stages.
+* cPanel support is a later stage.
 * SSH transfers use a compressed stream of the changed files, so rsync is not needed.
 * Rollback restores code only. Database changes and shared files stay as they are.
 * Ctrl+C stops the deploy, but a command already running on the server may finish.

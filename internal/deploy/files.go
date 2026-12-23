@@ -417,7 +417,7 @@ func (s *Session) fileApply(ctx context.Context, p *Plan, rep Reporter) (release
 	}
 	if err == nil {
 		next := &liveFile{snapshot: snapshot{Release: Release{ID: id, Previous: l.Release.ID, Commit: p.Commit, Dirty: p.Dirty,
-			By: Actor(), At: time.Now().UTC().Format(time.RFC3339), Files: p.Files}, Files: p.manifest}, History: history}
+			By: s.by(), At: time.Now().UTC().Format(time.RFC3339), Files: p.Files}, Files: p.manifest}, History: history}
 		s.filePrune(fs, next)
 		err = writeJSON(fs, s.stateDir("live.json"), next)
 	}

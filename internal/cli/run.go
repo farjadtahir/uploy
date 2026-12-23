@@ -307,8 +307,10 @@ func (a *app) deployCmd() error {
 	}
 	release, err := s.Apply(a.ctx, p, &reporter{u: u})
 	if err != nil {
+		a.record("deploy", s.Name, p.ID, "failed: "+firstLine(err.Error()))
 		return err
 	}
+	a.record("deploy", s.Name, release, "ok")
 
 	healthy := ""
 	if p.HealthCheck != "" {
@@ -426,6 +428,7 @@ func (a *app) rollbackCmd() error {
 		return err
 	}
 	step.Done("")
+	a.record("rollback", s.Name, id, "ok")
 	if s.Target.HealthCheck != "" {
 		step = u.Step("Checking " + s.Target.HealthCheck)
 		status, err := deploy.Healthy(a.ctx, s.Target.HealthCheck)

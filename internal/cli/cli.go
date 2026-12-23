@@ -65,6 +65,10 @@ func init() {
 		{"rollback", "<target>", "Go back to the previous release", (*app).rollbackCmd},
 		{"releases", "<target>", "Show what was deployed, and by whom", (*app).releasesCmd},
 		{"unlock", "<target>", "Clear a lock left by an interrupted deploy", (*app).unlockCmd},
+		{"mcp", "", "Let an AI assistant work with this project", (*app).mcpCmd},
+		{"trust", "", "Let the assistant use this config", (*app).trustCmd},
+		{"approve", "[request]", "Approve what the assistant asked to do", (*app).approveCmd},
+		{"log", "", "Show what was done from this computer", (*app).logCmd},
 	}
 }
 

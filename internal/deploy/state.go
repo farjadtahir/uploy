@@ -68,6 +68,16 @@ type Session struct {
 	// Password asks the person for an FTP password when nothing else provides it.
 	Password func(account string) (string, error)
 	password string
+	// Via is added to the history when something other than a person drives.
+	Via string
+}
+
+// by names whoever is deploying.
+func (s *Session) by() string {
+	if s.Via != "" {
+		return Actor() + " via " + s.Via
+	}
+	return Actor()
 }
 
 // NewSession resolves a target from the config.
