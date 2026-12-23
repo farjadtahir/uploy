@@ -50,6 +50,10 @@ func (a *app) makePlan(c *config.Config, s *deploy.Session) (*deploy.Plan, error
 		step.Fail()
 		return nil, fail("Check the folder and the exclude list in "+a.configPath(), "there are no files to deploy")
 	}
+	if err := s.CheckNames(local.Files); err != nil {
+		step.Fail()
+		return nil, err
+	}
 	step.Done(ui.Plural(len(local.Files), "file"))
 
 	step = u.Step("Comparing with " + s.Target.Address())

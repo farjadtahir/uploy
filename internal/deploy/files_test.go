@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/farjadtahir/uploy/internal/config"
+	"github.com/farjadtahir/uploy/internal/project"
 	"github.com/farjadtahir/uploy/internal/transfer"
 )
 
@@ -201,5 +202,20 @@ func TestLockBlocksASecondDeploy(t *testing.T) {
 	var locked *LockedError
 	if _, err := s.deploy(); !errors.As(err, &locked) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRiskyNamesAreRefusedOverFTP(t *testing.T) {
+	for method, refused := range map[string]bool{"ftp": true, "ftps": true, "sftp": false} {
+		s := &Session{Target: &config.Target{Method: method}}
+		for _, name := range []string{`a\b.txt`, "trail.txt ", "folder /a.txt"} {
+			err := s.CheckNames(project.Manifest{name: {}})
+			if (err != nil) != refused {
+				t.Errorf("%s %q: %v", method, name, err)
+			}
+		}
+		if err := s.CheckNames(project.Manifest{" lead.txt": {}, "a b.txt": {}}); err != nil {
+			t.Error(err)
+		}
 	}
 }

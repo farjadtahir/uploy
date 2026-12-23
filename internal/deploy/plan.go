@@ -4,9 +4,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/farjadtahir/uploy/internal/config"
@@ -173,4 +175,30 @@ func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan
 	sum := sha256.Sum256(blob)
 	p.ID = hex.EncodeToString(sum[:6])
 	return p
+}
+
+// CheckNames refuses file names that some FTP servers reject or silently
+// rename, before anything on the server is touched.
+func (s *Session) CheckNames(files project.Manifest) error {
+	if s.Target.Method != "ftp" && s.Target.Method != "ftps" {
+		return nil
+	}
+	var bad []string
+	for name := range files {
+		risky := strings.Contains(name, `\`)
+		for _, part := range strings.Split(name, "/") {
+			risky = risky || strings.HasSuffix(part, " ")
+		}
+		if risky {
+			bad = append(bad, strconv.Quote(name))
+		}
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	slices.Sort(bad)
+	if len(bad) > 5 {
+		bad = append(bad[:5], fmt.Sprintf("and %d more", len(bad)-5))
+	}
+	return fmt.Errorf("FTP cannot be trusted with these names, which hold a backslash or end in a space: %s. Rename them, add them to exclude, or use SFTP", strings.Join(bad, ", "))
 }

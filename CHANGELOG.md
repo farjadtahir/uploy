@@ -1,5 +1,9 @@
 # Changes
 
+## 0.4.2 (not released)
+
+* FTP and FTPS deploys now stop before changing anything if a file name holds a backslash or ends in a space. Some servers reject or silently rename these.
+
 ## 0.4.1
 
 * Fixed: FTPS uploads could be cut short and still be reported as successful. Upload sizes are now checked.
