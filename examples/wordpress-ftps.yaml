@@ -1,0 +1,12 @@
+# A WordPress site on shared hosting.
+project: company-site
+recipe: wordpress
+targets:
+  live:
+    method: ftps
+    host: ftp.example.com
+    user: web@example.com
+    path: /public_html
+    state_path: /uploy_state
+    password_env: SITE_FTP_PASSWORD
+    approval: required

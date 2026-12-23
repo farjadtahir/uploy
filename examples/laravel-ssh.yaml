@@ -1,0 +1,18 @@
+# A Laravel app on your own server.
+project: shop
+recipe: laravel
+hooks:
+  build:
+    - npm ci && npm run build
+targets:
+  staging:
+    host: staging.example.com
+    user: deploy
+    path: /var/www/shop
+    health_check: https://staging.example.com
+  production:
+    host: example.com
+    user: deploy
+    path: /var/www/shop
+    health_check: https://example.com
+    approval: required

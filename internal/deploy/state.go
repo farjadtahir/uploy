@@ -21,6 +21,7 @@ import (
 	"github.com/farjadtahir/uploy/internal/config"
 	"github.com/farjadtahir/uploy/internal/project"
 	"github.com/farjadtahir/uploy/internal/remote"
+	"github.com/farjadtahir/uploy/internal/transfer"
 )
 
 // Release is one deploy that reached the live link.
@@ -70,6 +71,8 @@ type Session struct {
 	password string
 	// Via is added to the history when something other than a person drives.
 	Via string
+	// dial replaces the network in tests.
+	dial func(context.Context) (transfer.FS, error)
 }
 
 // by names whoever is deploying.

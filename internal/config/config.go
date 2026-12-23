@@ -265,7 +265,11 @@ func (c *Config) Resolve(name string) (*Target, error) {
 		}
 	}
 	if t.StatePath != "" {
-		if err := ValidPath(t.StatePath); err != nil {
+		err := ValidFolder(t.StatePath)
+		if err == nil && path.Clean(t.StatePath) == "/" {
+			err = errors.New("give the state its own folder")
+		}
+		if err != nil {
 			return nil, fmt.Errorf("target %s, state_path: %w", name, err)
 		}
 		t.StatePath = path.Clean(t.StatePath)

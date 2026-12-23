@@ -64,6 +64,13 @@ targets:
     approval: required     # you must type the target name
 ```
 
+## Guides
+
+* [Getting started](docs/getting-started.md)
+* [Configuration, shared hosting and WordPress](docs/configuration.md)
+* [AI assistants](docs/ai.md)
+* [Security](SECURITY.md)
+
 ## How a deploy works
 
 1. Build hooks run locally, then local files are hashed and compared with the live release.
@@ -75,71 +82,9 @@ targets:
 
 Files that usually hold secrets (`.env`, keys, certificates, `auth.json`) are never uploaded.
 
-## Shared hosting (SFTP, FTPS, FTP)
-
-These hosts can move files but not run commands.
-
-```yaml
-targets:
-  live:
-    method: ftps             # sftp, ftps or ftp
-    host: ftp.example.com
-    user: web@example.com
-    path: /public_html
-    password_env: SITE_FTP_PASSWORD   # or password_file: ~/.config/uploy/site (chmod 600)
-    state_path: /uploy_state          # optional, keep it outside the web root if possible
-```
-
-* SFTP uses your SSH key. For FTP and FTPS the password comes from `password_env`, `password_file`, the macOS Keychain (service `uploy:<host>`) or a hidden prompt.
-* Plain `ftp` is refused unless you add `allow_plaintext: true`.
-* Composer, artisan, migrations and server hooks cannot run. Composer packages are uploaded from your computer, so run `composer install` locally first.
-* Files change one by one, so visitors may briefly see a mix of old and new.
-* Changed files are uploaded first and moved into place afterwards. A deploy that stops can be run again, and completed uploads are reused.
-* Earlier versions are kept in the state folder for rollback. UpLoy removes only files that it uploaded itself.
-* The state folder holds a file list and old file versions. Apache is told to block it. On other web servers, set `state_path` outside the web root or block `.uploy` yourself.
-
 ## WordPress
 
 `wp-config.php` and `wp-content/uploads` are never uploaded. Over SSH they live in `<path>/shared`; create `shared/wp-config.php` before the first deploy. The project should contain the whole site, not just a theme. The database is not deployed.
-
-## AI assistants (MCP)
-
-An assistant can inspect the project, check a server, plan, list releases, and ask to deploy or roll back. It cannot run commands of its own, and every deploy or rollback needs your approval.
-
-Trust the config once, and again after it changes:
-
-```sh
-uploy trust
-```
-
-Connect Claude Code from your project folder:
-
-```sh
-claude mcp add uploy -- uploy mcp --config "$PWD/uploy.yaml"
-```
-
-For the Claude desktop app, add this to its MCP server settings, using your own paths:
-
-```json
-{"mcpServers": {"uploy": {"command": "/usr/local/bin/uploy", "args": ["mcp", "--config", "/path/to/project/uploy.yaml"]}}}
-```
-
-Then ask, for example, "plan a deploy to staging". When the assistant asks to deploy, run this in your own terminal:
-
-```sh
-uploy approve
-```
-
-You see the plan and type the target name. The approval works once, for 15 minutes, and only for that exact plan. `uploy log` shows what was asked, approved and done.
-
-FTP and FTPS targets need the password from `password_env`, `password_file` or the Keychain, because the assistant connection cannot prompt.
-
-What this protects, and what it does not:
-
-* It controls an assistant that can only use these MCP tools.
-* An assistant that can also run shell commands on your computer runs as you. It could call `uploy deploy --yes` or imitate a terminal. Keep command approval switched on in that assistant.
-* Text that looks like a secret is removed from replies and the log. This cannot recognise every secret.
-* Planning never runs build commands. They run only when you approve.
 
 ## Scripts and CI
 

@@ -1,0 +1,11 @@
+# A plain website over SFTP.
+project: brochure
+recipe: static
+exclude:
+  - "*.md"
+targets:
+  live:
+    method: sftp
+    host: example.com
+    user: web
+    path: /home/web/public_html

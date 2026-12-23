@@ -66,6 +66,9 @@ func (s *Session) Authenticate() error {
 }
 
 func (s *Session) connect(ctx context.Context) (transfer.FS, error) {
+	if s.dial != nil {
+		return s.dial(ctx)
+	}
 	t := s.Target
 	if t.Method == "sftp" {
 		return transfer.DialSFTP(ctx, s.Server.Args())
