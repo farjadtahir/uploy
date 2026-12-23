@@ -319,6 +319,10 @@ func (s *Session) sharedScript(p *Plan, id string) string {
 				fmt.Fprintf(b, "mkdir -p %s\n", s.at("shared", rel, d))
 			}
 		}
+		if rel == "wp-content/uploads" && s.Config.Recipe == "wordpress" {
+			// Without the folder the link points nowhere and media uploads fail.
+			fmt.Fprintf(b, "mkdir -p %s\n", keep)
+		}
 		fmt.Fprintf(b, "mkdir -p %s %s\n", s.at("shared", path.Dir(rel)), s.at("releases", id, path.Dir(rel)))
 		fmt.Fprintf(b, "if [ -e %[1]s ] && [ ! -L %[1]s ] && [ ! -e %[2]s ]; then mv %[1]s %[2]s; fi\n", in, keep)
 		fmt.Fprintf(b, "rm -rf %s\nln -s %s %s\n", in, remote.Quote(link), in)

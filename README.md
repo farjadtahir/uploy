@@ -101,7 +101,7 @@ uploy deploy production --confirm production --rollback-on-failure
 * Rollback restores code only. Database changes and shared files stay as they are.
 * Ctrl+C stops the deploy, but a command already running on the server may finish.
 * Local symbolic links are not uploaded.
-* Tested on Linux against local SSH, SFTP, FTP and FTPS servers, with stand in PHP and Composer. The SFTP tests also run on macOS. Not yet tested on a real shared host, or a real Laravel or WordPress site.
+* Tested on Linux against local SSH, SFTP, FTP and FTPS servers, with stand in PHP and Composer. A real WordPress site with a database has also been deployed to local SSH, SFTP and FTPS test servers. The SFTP tests also run on macOS. Not yet tested on a real shared host or with a real Laravel site.
 
 ## Build from source
 

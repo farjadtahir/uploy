@@ -1,5 +1,10 @@
 # Changes
 
+## 0.4.1
+
+* Fixed: FTPS uploads could be cut short and still be reported as successful. Upload sizes are now checked.
+* Fixed: on WordPress over SSH, the shared uploads folder was not created, so media uploads could fail.
+
 ## 0.4.0
 
 * Guides, examples, security policy and release build script.

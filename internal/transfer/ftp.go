@@ -180,6 +180,9 @@ func (f *ftpFS) transfer(line string, move func(net.Conn) error) error {
 		c = secure
 	}
 	moveErr := move(c)
+	if secure, ok := c.(*tls.Conn); ok && strings.HasPrefix(line, "STOR ") && moveErr == nil {
+		finishUpload(secure)
+	}
 	closeErr := c.Close()
 	// The final reply says whether the server kept the file.
 	if _, _, err := f.text.ReadResponse(2); err != nil {
@@ -194,11 +197,46 @@ func (f *ftpFS) transfer(line string, move func(net.Conn) error) error {
 	return closeErr
 }
 
+// finishUpload says that nothing more is coming and waits for the server to
+// close. Closing at once, with anything from the server still unread, resets the
+// connection and can throw away the end of the file.
+func finishUpload(c *tls.Conn) {
+	_ = c.CloseWrite()
+	raw := c.NetConn()
+	if d, ok := raw.(deadline); ok {
+		raw = d.Conn
+	}
+	if tcp, ok := raw.(*net.TCPConn); ok {
+		_ = tcp.CloseWrite()
+		_ = tcp.SetReadDeadline(time.Now().Add(idle))
+		_, _ = io.Copy(io.Discard, tcp)
+	}
+}
+
 func (f *ftpFS) Put(p string, r io.Reader) error {
-	return f.transfer("STOR "+p, func(c net.Conn) error {
-		_, err := io.Copy(c, r)
+	var sent int64
+	err := f.transfer("STOR "+p, func(c net.Conn) error {
+		n, err := io.Copy(c, r)
+		sent = n
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	// Never trust the success reply alone. SIZE is optional in the FTP
+	// standard, so a server without it cannot be checked this way.
+	kept, err := f.Size(p)
+	var e *textproto.Error
+	if errors.As(err, &e) && (e.Code == 500 || e.Code == 502 || e.Code == 504) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("could not check the upload of %s: %w", p, err)
+	}
+	if kept != sent {
+		return fmt.Errorf("upload of %s is incomplete: the server kept %d of %d bytes", p, kept, sent)
+	}
+	return nil
 }
 
 func (f *ftpFS) Get(p string, w io.Writer) error {
