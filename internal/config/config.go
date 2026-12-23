@@ -41,6 +41,7 @@ type Hooks struct {
 
 // Target is one place to deploy to.
 type Target struct {
+	Method       string `yaml:"method,omitempty"` // ssh (default), sftp, ftp or ftps
 	Host         string `yaml:"host"`
 	User         string `yaml:"user,omitempty"`
 	Port         int    `yaml:"port,omitempty"`
@@ -48,6 +49,15 @@ type Target struct {
 	IdentityFile string `yaml:"identity_file,omitempty"`
 	Approval     string `yaml:"approval,omitempty"`
 	HealthCheck  string `yaml:"health_check,omitempty"`
+	StatePath    string `yaml:"state_path,omitempty"`      // files-only methods
+	PasswordEnv  string `yaml:"password_env,omitempty"`    // ftp and ftps
+	PasswordFile string `yaml:"password_file,omitempty"`   // ftp and ftps
+	AllowPlain   bool   `yaml:"allow_plaintext,omitempty"` // required for ftp
+}
+
+// FilesOnly reports whether the host can move files but not run commands.
+func (t *Target) FilesOnly() bool {
+	return t.Method == "sftp" || t.Method == "ftp" || t.Method == "ftps"
 }
 
 // NeedsTypedApproval reports whether the target name must be typed to deploy.
@@ -88,6 +98,33 @@ func ValidHost(s string) error {
 func ValidUser(s string) error {
 	if s != "" && !userPattern.MatchString(s) {
 		return errors.New("that is not a valid user name")
+	}
+	return nil
+}
+
+func pathError(t *Target) error {
+	if t.FilesOnly() {
+		return ValidFolder(t.Path)
+	}
+	return ValidPath(t.Path)
+}
+
+// userError allows FTP names such as user@domain, which SSH would not.
+func userError(t *Target) error {
+	if t.Method == "ftp" || t.Method == "ftps" {
+		if strings.ContainsAny(t.User, "\r\n\x00") {
+			return errors.New("that is not a valid user name")
+		}
+		return nil
+	}
+	return ValidUser(t.User)
+}
+
+// ValidFolder checks a path for a files-only host. UpLoy only touches files it
+// uploaded there, so an account's top folder is allowed.
+func ValidFolder(s string) error {
+	if !strings.HasPrefix(s, "/") || strings.ContainsAny(s, "\n\r\x00") || (s != "/" && path.Clean(s) != strings.TrimRight(s, "/")) {
+		return errors.New("use a full path such as /public_html, without '..' or line breaks")
 	}
 	return nil
 }
@@ -140,9 +177,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("project: %w", err)
 	}
 	switch c.Recipe {
-	case "laravel", "php", "static":
+	case "laravel", "wordpress", "php", "static":
 	default:
-		return fmt.Errorf("recipe must be laravel, php or static, not %q", c.Recipe)
+		return fmt.Errorf("recipe must be laravel, wordpress, php or static, not %q", c.Recipe)
 	}
 	if c.KeepReleases < 0 || c.KeepReleases == 1 {
 		return errors.New("keep_releases must be at least 2 so that rollback works")
@@ -165,6 +202,18 @@ func (c *Config) Validate() error {
 		}
 		if err := ValidName(name); err != nil {
 			return fmt.Errorf("target name %q: %w", name, err)
+		}
+		switch t.Method {
+		case "", "ssh", "sftp", "ftps":
+		case "ftp":
+			if !t.AllowPlain {
+				return fmt.Errorf("target %s: plain FTP sends the password unencrypted; use ftps or sftp, or add allow_plaintext: true", name)
+			}
+		default:
+			return fmt.Errorf("target %s: method must be ssh, sftp, ftps or ftp", name)
+		}
+		if t.FilesOnly() && len(c.Hooks.BeforeActivate)+len(c.Hooks.AfterActivate) > 0 {
+			return fmt.Errorf("target %s uses %s, which cannot run the server hooks in this file", name, t.Method)
 		}
 		if t.Approval != "" && t.Approval != "required" {
 			return fmt.Errorf("target %s: approval must be \"required\" or left out", name)
@@ -197,7 +246,7 @@ func (c *Config) Resolve(name string) (*Target, error) {
 	}
 	t := *original
 	var missing []string
-	for _, field := range []*string{&t.Host, &t.User, &t.Path, &t.IdentityFile, &t.HealthCheck} {
+	for _, field := range []*string{&t.Host, &t.User, &t.Path, &t.IdentityFile, &t.HealthCheck, &t.StatePath} {
 		*field = envPattern.ReplaceAllStringFunc(*field, func(m string) string {
 			key := envPattern.FindStringSubmatch(m)[1]
 			v, ok := os.LookupEnv(key)
@@ -210,10 +259,19 @@ func (c *Config) Resolve(name string) (*Target, error) {
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("set these environment variables first: %s", strings.Join(missing, ", "))
 	}
-	for label, err := range map[string]error{"host": ValidHost(t.Host), "user": ValidUser(t.User), "path": ValidPath(t.Path), "health_check": ValidURL(t.HealthCheck)} {
+	for label, err := range map[string]error{"host": ValidHost(t.Host), "user": userError(&t), "path": pathError(&t), "health_check": ValidURL(t.HealthCheck)} {
 		if err != nil {
 			return nil, fmt.Errorf("target %s, %s: %w", name, label, err)
 		}
+	}
+	if t.StatePath != "" {
+		if err := ValidPath(t.StatePath); err != nil {
+			return nil, fmt.Errorf("target %s, state_path: %w", name, err)
+		}
+		t.StatePath = path.Clean(t.StatePath)
+	}
+	if (t.Method == "ftp" || t.Method == "ftps") && t.User == "" {
+		return nil, fmt.Errorf("target %s: %s needs a user", name, t.Method)
 	}
 	t.Path = path.Clean(t.Path)
 	return &t, nil

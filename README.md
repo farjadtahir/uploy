@@ -2,7 +2,7 @@
 
 Deploy web projects over SSH: see the plan, approve it, then apply it.
 
-This is stage 1 of the plan. It handles SSH deploys for Laravel, PHP and static sites.
+This covers stages 1 and 2 of the plan: SSH, SFTP, FTPS and FTP deploys for Laravel, WordPress, PHP and static sites.
 
 ## Try it on your Mac
 
@@ -42,7 +42,7 @@ Start with a staging or test server.
 
 ```yaml
 project: shop
-recipe: laravel            # laravel, php or static
+recipe: laravel            # laravel, wordpress, php or static
 shared: [storage, .env]    # kept between releases
 exclude: [tests, "*.log"]  # never uploaded
 keep_releases: 5
@@ -75,6 +75,33 @@ targets:
 
 Files that usually hold secrets (`.env`, keys, certificates, `auth.json`) are never uploaded.
 
+## Shared hosting (SFTP, FTPS, FTP)
+
+These hosts can move files but not run commands.
+
+```yaml
+targets:
+  live:
+    method: ftps             # sftp, ftps or ftp
+    host: ftp.example.com
+    user: web@example.com
+    path: /public_html
+    password_env: SITE_FTP_PASSWORD   # or password_file: ~/.config/uploy/site (chmod 600)
+    state_path: /uploy_state          # optional, keep it outside the web root if possible
+```
+
+* SFTP uses your SSH key. For FTP and FTPS the password comes from `password_env`, `password_file`, the macOS Keychain (service `uploy:<host>`) or a hidden prompt.
+* Plain `ftp` is refused unless you add `allow_plaintext: true`.
+* Composer, artisan, migrations and server hooks cannot run. Composer packages are uploaded from your computer, so run `composer install` locally first.
+* Files change one by one, so visitors may briefly see a mix of old and new.
+* Changed files are uploaded first and moved into place afterwards. A deploy that stops can be run again, and completed uploads are reused.
+* Earlier versions are kept in the state folder for rollback. UpLoy removes only files that it uploaded itself.
+* The state folder holds a file list and old file versions. Apache is told to block it. On other web servers, set `state_path` outside the web root or block `.uploy` yourself.
+
+## WordPress
+
+`wp-config.php` and `wp-content/uploads` are never uploaded. Over SSH they live in `<path>/shared`; create `shared/wp-config.php` before the first deploy. The project should contain the whole site, not just a theme. The database is not deployed.
+
 ## Scripts and CI
 
 ```sh
@@ -85,12 +112,12 @@ uploy deploy production --confirm production --rollback-on-failure
 
 ## Known limits
 
-* SSH only. FTP, SFTP, cPanel and MCP support are later stages.
-* Transfers use a compressed stream of the changed files, so rsync is not needed.
+* cPanel and MCP support are later stages.
+* SSH transfers use a compressed stream of the changed files, so rsync is not needed.
 * Rollback restores code only. Database changes and shared files stay as they are.
 * Ctrl+C stops the deploy, but a command already running on the server may finish.
 * Local symbolic links are not uploaded.
-* Tested on Linux against a local SSH server with stand in PHP and Composer. Not yet tested on macOS or on a real Laravel server.
+* Tested on Linux against local SSH, SFTP, FTP and FTPS servers, with stand in PHP and Composer. Not yet tested on macOS, a real shared host, or a real Laravel or WordPress site.
 
 ## Build from source
 

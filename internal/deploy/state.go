@@ -41,6 +41,10 @@ type State struct {
 	HasEnv   bool
 	Releases []Release // newest first
 	Manifest project.Manifest
+	// Partial is set when an earlier file deploy stopped half way. Dirty lists
+	// the files that may or may not have been replaced.
+	Partial bool
+	Dirty   []string
 }
 
 // Find returns the release with id.
@@ -61,6 +65,9 @@ type Session struct {
 	Name   string
 	Target *config.Target
 	Server remote.Server
+	// Password asks the person for an FTP password when nothing else provides it.
+	Password func(account string) (string, error)
+	password string
 }
 
 // NewSession resolves a target from the config.
@@ -81,6 +88,9 @@ func (s *Session) at(parts ...string) string {
 
 // State reads the live release and its history in one round trip.
 func (s *Session) State(ctx context.Context) (*State, error) {
+	if s.Target.FilesOnly() {
+		return s.fileState(ctx)
+	}
 	script := `root=` + s.at() + `
 cur=""
 if [ -L "$root/current" ]; then cur=$(basename "$(readlink "$root/current")")

@@ -124,6 +124,21 @@ func (u *UI) Confirm(question string, def bool) (bool, error) {
 	return yes, nil
 }
 
+// Secret asks for a value without showing it.
+func (u *UI) Secret(question string) (string, error) {
+	saved, err := stty(u.In, "-g")
+	if err != nil {
+		return "", errors.New("cannot hide typing here; set password_env for this target")
+	}
+	if _, err := stty(u.In, "-echo"); err != nil {
+		return "", err
+	}
+	defer func() { _, _ = stty(u.In, saved) }()
+	answer, _, err := u.prompt(question, "")
+	fmt.Fprintln(u.Out)
+	return answer, err
+}
+
 // Option is one choice in Select.
 type Option struct{ Value, Label, Note string }
 

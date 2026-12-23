@@ -26,7 +26,9 @@ var Version = "0.1.0-dev"
 type options struct {
 	config, confirm, plan, to, recipe, name, host, user, path, identity, approval, health string
 	port                                                                                  int
+	method                                                                                string
 	json, noColor, quiet, yes, dryRun, files, noBuild, autoRollback, help, version        bool
+	allowPlain                                                                            bool
 }
 
 type app struct {
@@ -71,12 +73,12 @@ func parse(args []string) (options, []string, error) {
 	fs := flag.NewFlagSet("uploy", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	for name, p := range map[string]*string{"config": &o.config, "confirm": &o.confirm, "plan": &o.plan, "to": &o.to,
-		"recipe": &o.recipe, "name": &o.name, "host": &o.host, "user": &o.user, "path": &o.path,
+		"recipe": &o.recipe, "method": &o.method, "name": &o.name, "host": &o.host, "user": &o.user, "path": &o.path,
 		"identity": &o.identity, "approval": &o.approval, "health-check": &o.health} {
 		fs.StringVar(p, name, "", "")
 	}
 	fs.IntVar(&o.port, "port", 0, "")
-	for name, p := range map[string]*bool{"json": &o.json, "no-color": &o.noColor, "quiet": &o.quiet, "q": &o.quiet,
+	for name, p := range map[string]*bool{"json": &o.json, "allow-plaintext": &o.allowPlain, "no-color": &o.noColor, "quiet": &o.quiet, "q": &o.quiet,
 		"yes": &o.yes, "y": &o.yes, "dry-run": &o.dryRun, "files": &o.files, "no-build": &o.noBuild,
 		"rollback-on-failure": &o.autoRollback, "help": &o.help, "h": &o.help, "version": &o.version} {
 		fs.BoolVar(p, name, false, "")
@@ -165,6 +167,9 @@ func explain(err error, a *app) (message, next string) {
 		return locked.Error(), "Wait for it to finish. If it was interrupted, run: uploy unlock " + target
 	case errors.As(err, &failed):
 		next = "The live site was not changed."
+		if failed.Partial {
+			next = "Some files were changed and others were not. Run the same command again to finish."
+		}
 		if failed.Live {
 			next = "The new release is live. To undo it, run: uploy rollback " + target
 		}
@@ -234,8 +239,17 @@ func (a *app) session(command string) (*config.Config, *deploy.Session, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	s, err := deploy.NewSession(c, name)
+	s, err := a.newSession(c, name)
 	return c, s, err
+}
+
+// newSession adds a way to ask for an FTP password.
+func (a *app) newSession(c *config.Config, name string) (*deploy.Session, error) {
+	s, err := deploy.NewSession(c, name)
+	if err == nil && a.ui.Interactive() && !a.o.json && !a.o.quiet {
+		s.Password = func(account string) (string, error) { return a.ui.Secret("Password for " + account) }
+	}
+	return s, err
 }
 
 func (a *app) emit(v any) error {

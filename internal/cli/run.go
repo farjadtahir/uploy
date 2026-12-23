@@ -17,6 +17,9 @@ import (
 // makePlan builds the project, reads the server and compares the two.
 func (a *app) makePlan(c *config.Config, s *deploy.Session) (*deploy.Plan, error) {
 	u := a.ui
+	if err := s.Authenticate(); err != nil {
+		return nil, err
+	}
 	dir := a.projectDir()
 	if !a.o.noBuild {
 		for _, h := range c.Hooks.Build {
@@ -38,7 +41,7 @@ func (a *app) makePlan(c *config.Config, s *deploy.Session) (*deploy.Plan, error
 		}
 	}
 	step := u.Step("Reading local files")
-	local, err := deploy.Scan(c, dir)
+	local, err := deploy.Scan(s.Effective(), dir)
 	if err != nil {
 		step.Fail()
 		return nil, err
@@ -147,6 +150,17 @@ func (a *app) showPlan(p *deploy.Plan) {
 	if n := len(p.Symlinks); n > 0 {
 		u.Println()
 		u.Warn(fmt.Sprintf("%s will not be uploaded, for example %s", ui.Plural(n, "local link"), ui.Clean(p.Symlinks[0])))
+	}
+	if p.Partial {
+		u.Println()
+		u.Warn("The last deploy stopped half way. This one finishes the job.")
+	}
+	if p.FilesOnly {
+		u.Println()
+		u.Warn("No commands run over " + strings.ToUpper(p.Method) + ". Files change one by one, so visitors may briefly see a mix.")
+		if p.Previous == "" {
+			u.Warn("Files already there with the same names are moved into the state folder.")
+		}
 	}
 	if strings.Contains(strings.Join(commandsOf(p), " "), "migrate") {
 		u.Println()
@@ -265,7 +279,7 @@ func (a *app) deployCmd() error {
 			"the server has no environment file yet, so nothing was deployed")
 	}
 	// Nothing to send and nothing to run.
-	if p.Previous != "" && p.Changes.Empty() && len(p.BeforeActivate) == 0 && len(p.AfterActivate) == 0 {
+	if p.Previous != "" && !p.Partial && p.Changes.Empty() && len(p.BeforeActivate) == 0 && len(p.AfterActivate) == 0 {
 		u.Success("Already up to date")
 		u.Println()
 		if a.o.json {
@@ -357,6 +371,9 @@ func (a *app) rollbackCmd() error {
 	}
 	u := a.ui
 	u.Header("rollback", s.Name)
+	if err := s.Authenticate(); err != nil {
+		return err
+	}
 	step := u.Step("Reading releases from " + s.Target.Address())
 	state, err := s.State(a.ctx)
 	if err != nil {
@@ -366,6 +383,9 @@ func (a *app) rollbackCmd() error {
 	step.Done("")
 	current, ok := state.Find(state.Current)
 	id := a.o.to
+	if id == "" && state.Partial && ok {
+		id = state.Current // undo the half finished deploy
+	}
 	if id == "" {
 		if !ok || current.Previous == "" {
 			return fail("See what is there with: uploy releases "+s.Name, "there is no earlier release to go back to")
@@ -376,7 +396,7 @@ func (a *app) rollbackCmd() error {
 	if !ok {
 		return fail("See what is there with: uploy releases "+s.Name, "release %s is not on the server", id)
 	}
-	if id == state.Current {
+	if id == state.Current && !state.Partial {
 		return fail("", "release %s is already live", id)
 	}
 	u.Println()
@@ -450,6 +470,9 @@ func (a *app) releasesCmd() error {
 	}
 	u := a.ui
 	u.Header("releases", s.Name)
+	if err := s.Authenticate(); err != nil {
+		return err
+	}
 	state, err := s.State(a.ctx)
 	if err != nil {
 		return err
@@ -503,6 +526,9 @@ func (a *app) unlockCmd() error {
 	}
 	u := a.ui
 	u.Header("unlock", s.Name)
+	if err := s.Authenticate(); err != nil {
+		return err
+	}
 	if a.o.dryRun {
 		u.Hint("Dry run: the lock was not touched.")
 		return nil

@@ -26,7 +26,8 @@ func Quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-func (s Server) args() []string {
+// Args returns the ssh options and destination, for starting a subsystem.
+func (s Server) Args() []string {
 	// Host key checking is left at the user's OpenSSH settings and is never disabled.
 	args := []string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15"}
 	if dir := controlDir(); dir != "" {
@@ -78,7 +79,7 @@ func (e *Error) Connection() bool { return e.Code == 255 }
 // Run executes a POSIX shell script on the server and returns its output.
 func (s Server) Run(ctx context.Context, script string, stdin io.Reader) (string, error) {
 	var out, errb bytes.Buffer
-	cmd := exec.CommandContext(ctx, "ssh", append(s.args(), "sh -c "+Quote(script))...)
+	cmd := exec.CommandContext(ctx, "ssh", append(s.Args(), "sh -c "+Quote(script))...)
 	cmd.Stdin = stdin
 	cmd.Stdout = &limited{buf: &out, max: 64 << 20}
 	cmd.Stderr = &limited{buf: &errb, max: 64 << 10}

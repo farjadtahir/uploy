@@ -67,6 +67,9 @@ func (e *LockedError) Error() string {
 
 // Lock stops two changes to one target at the same time.
 func (s *Session) Lock(ctx context.Context) (unlock func(), err error) {
+	if s.Target.FilesOnly() {
+		return s.fileLock(ctx)
+	}
 	info := Actor() + " at " + time.Now().UTC().Format("2006-01-02 15:04 UTC")
 	script := `mkdir -p ` + s.at(".uploy", "manifests") + ` ` + s.at("releases") + ` ` + s.at("shared") + ` || exit 1
 if ! mkdir ` + s.at(".uploy", "lock") + ` 2>/dev/null; then cat ` + s.at(".uploy", "lock", "info") + ` 2>/dev/null; exit ` + strconv.Itoa(lockedCode) + `; fi
@@ -89,15 +92,19 @@ printf %s ` + remote.Quote(info) + ` > ` + s.at(".uploy", "lock", "info")
 
 // Unlock removes the deploy lock.
 func (s *Session) Unlock(ctx context.Context) error {
+	if s.Target.FilesOnly() {
+		return s.fileUnlock(ctx)
+	}
 	_, err := s.Server.Run(ctx, `rm -rf `+s.at(".uploy", "lock"), nil)
 	return err
 }
 
 // FailedError describes a deploy that stopped, and whether the site changed.
 type FailedError struct {
-	Stage string
-	Live  bool // the new release is already live
-	Err   error
+	Stage   string
+	Live    bool // the new release is already live
+	Partial bool // some files changed and others did not
+	Err     error
 }
 
 func (e *FailedError) Error() string { return e.Stage + " failed\n" + e.Err.Error() }
@@ -105,6 +112,9 @@ func (e *FailedError) Unwrap() error { return e.Err }
 
 // Apply carries out a plan. The caller must hold the lock.
 func (s *Session) Apply(ctx context.Context, p *Plan, rep Reporter) (release string, err error) {
+	if s.Target.FilesOnly() {
+		return s.fileApply(ctx, p, rep)
+	}
 	id := strings.Replace(time.Now().UTC().Format("20060102-150405.000"), ".", "-", 1)
 	dir := s.at("releases", id)
 	live, created := false, false
@@ -351,6 +361,9 @@ func (s *Session) activate(ctx context.Context, p *Plan, id string) error {
 
 // Rollback points the live link back at an earlier release. The caller holds the lock.
 func (s *Session) Rollback(ctx context.Context, id string) error {
+	if s.Target.FilesOnly() {
+		return s.fileRollback(ctx, id)
+	}
 	if !idPattern.MatchString(id) {
 		return fmt.Errorf("%q is not a release name", id)
 	}
@@ -421,6 +434,9 @@ type CheckItem struct {
 
 // Check confirms that the server can take a deploy. It changes nothing.
 func (s *Session) Check(ctx context.Context) ([]CheckItem, error) {
+	if s.Target.FilesOnly() {
+		return s.fileCheck(ctx)
+	}
 	script := `root=` + s.at() + `
 echo "system=$(uname -sr)"
 t=$(mktemp -d) || t=

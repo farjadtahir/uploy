@@ -52,6 +52,7 @@ func (a *app) initCmd() error {
 		if a.o.recipe == "" {
 			opts := []ui.Option{
 				{Value: "laravel", Label: "Laravel", Note: "composer, migrations, caches"},
+				{Value: "wordpress", Label: "WordPress", Note: "keeps wp-config.php and uploads"},
 				{Value: "php", Label: "PHP", Note: "composer when composer.json exists"},
 				{Value: "static", Label: "Static", Note: "upload files only"},
 			}
@@ -184,7 +185,8 @@ func (a *app) addTarget(c *config.Config, name string) error {
 	u := a.ui
 	asking := a.asking()
 	t := &config.Target{Host: a.o.host, User: a.o.user, Port: a.o.port, Path: a.o.path,
-		IdentityFile: a.o.identity, Approval: a.o.approval, HealthCheck: a.o.health}
+		IdentityFile: a.o.identity, Approval: a.o.approval, HealthCheck: a.o.health,
+		Method: a.o.method, AllowPlain: a.o.allowPlain}
 	// With enough flags, nothing is asked.
 	if name != "" && t.Host != "" && t.Path != "" {
 		asking = false
@@ -206,6 +208,28 @@ func (a *app) addTarget(c *config.Config, name string) error {
 				return err
 			}
 		}
+		if t.Method == "" {
+			method, err := u.Select("How do you connect?", []ui.Option{
+				{Value: "ssh", Label: "SSH", Note: "full features"},
+				{Value: "sftp", Label: "SFTP", Note: "files only, encrypted"},
+				{Value: "ftps", Label: "FTPS", Note: "files only, encrypted"},
+				{Value: "ftp", Label: "FTP", Note: "files only, not encrypted"},
+			}, 0)
+			if err != nil {
+				return err
+			}
+			t.Method = method
+		}
+		if t.Method == "ftp" && !t.AllowPlain {
+			ok, err := u.Confirm("FTP sends your password unencrypted. Use it anyway?", false)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return ui.ErrCancelled
+			}
+			t.AllowPlain = true
+		}
 		if t.Host == "" {
 			answer, err := u.Ask("Server", "host or user@host", "", func(s string) error {
 				usr, host := splitUser(s)
@@ -223,8 +247,23 @@ func (a *app) addTarget(c *config.Config, name string) error {
 				t.Host = host
 			}
 		}
+		ftp := t.Method == "ftp" || t.Method == "ftps"
+		if ftp && t.User == "" {
+			if t.User, err = u.Ask("FTP user name", "", "", func(s string) error {
+				if s == "" || strings.ContainsAny(s, "\r\n") {
+					return errors.New("enter the user name")
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
 		if t.Port == 0 {
-			port, err := u.Ask("SSH port", "", "22", func(s string) error {
+			standard := "22"
+			if ftp {
+				standard = "21"
+			}
+			port, err := u.Ask("Port", "", standard, func(s string) error {
 				if n, err := strconv.Atoi(s); err != nil || n < 1 || n > 65535 {
 					return errors.New("enter a number from 1 to 65535")
 				}
@@ -233,15 +272,21 @@ func (a *app) addTarget(c *config.Config, name string) error {
 			if err != nil {
 				return err
 			}
-			if port != "22" {
+			if port != standard {
 				t.Port, _ = strconv.Atoi(port)
 			}
 		}
 		if t.Path == "" {
-			if t.Path, err = u.Ask("Folder on the server", "", "/var/www/"+c.Project, config.ValidPath); err != nil {
+			folder, valid := "/var/www/"+c.Project, config.ValidPath
+			if t.FilesOnly() {
+				folder, valid = "/public_html", config.ValidFolder
+			}
+			if t.Path, err = u.Ask("Folder on the server", "", folder, valid); err != nil {
 				return err
 			}
-			u.Println("    " + u.Dim("Point your web server at "+strings.TrimRight(t.Path, "/")+"/current"+publicDir(c)))
+			if t.Method == "ssh" || t.Method == "" {
+				u.Println("    " + u.Dim("Point your web server at "+strings.TrimRight(t.Path, "/")+"/current"+publicDir(c)))
+			}
 		}
 		if t.HealthCheck == "" {
 			if t.HealthCheck, err = u.Ask("Site address to test after deploy", "optional", "", config.ValidURL); err != nil {
@@ -267,6 +312,9 @@ func (a *app) addTarget(c *config.Config, name string) error {
 	}
 	if usr, host := splitUser(t.Host); usr != "" {
 		t.User, t.Host = usr, host
+	}
+	if t.Method == "ssh" {
+		t.Method = ""
 	}
 	if t.Approval == "" && !asking && (name == "production" || name == "live") {
 		t.Approval = "required"
@@ -299,7 +347,7 @@ func (a *app) addTarget(c *config.Config, name string) error {
 		}
 		if test {
 			u.Println()
-			s, err := deploy.NewSession(c, name)
+			s, err := a.newSession(c, name)
 			if err != nil {
 				return err
 			}
@@ -340,6 +388,9 @@ func (a *app) checkCmd() error {
 
 func (a *app) check(s *deploy.Session) error {
 	u := a.ui
+	if err := s.Authenticate(); err != nil {
+		return err
+	}
 	step := u.Step("Connecting to " + s.Target.Address())
 	items, err := s.Check(a.ctx)
 	if err != nil {

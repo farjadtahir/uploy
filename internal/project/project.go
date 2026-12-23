@@ -37,6 +37,9 @@ func Detect(dir string) (recipe, reason string) {
 	if exists("artisan") {
 		return "laravel", "found an artisan file"
 	}
+	if exists("wp-load.php") || exists("wp-config-sample.php") || exists("wp-content") {
+		return "wordpress", "found WordPress files"
+	}
 	if data, err := os.ReadFile(filepath.Join(dir, "composer.json")); err == nil {
 		var c struct {
 			Require map[string]string `json:"require"`
@@ -59,7 +62,8 @@ var alwaysExclude = []string{".git", ".uploy", "node_modules", ".DS_Store", "upl
 var secretExclude = []string{".env", ".env.*", "*.pem", "*.key", "*.p12", "*.ppk", "id_rsa*", "id_ed25519*", "auth.json"}
 
 var recipeExclude = map[string][]string{
-	"laravel": {"/storage", "/vendor", "/bootstrap/cache/*.php", "/public/storage", "/public/hot"},
+	"wordpress": {"/wp-config.php", "/wp-content/uploads", "/wp-content/cache", "/wp-content/upgrade", "/wp-content/debug.log"},
+	"laravel":   {"/storage", "/vendor", "/bootstrap/cache/*.php", "/public/storage", "/public/hot"},
 }
 
 // Matches reports whether rel is matched by a pattern. A pattern containing a

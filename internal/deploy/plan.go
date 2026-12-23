@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/farjadtahir/uploy/internal/config"
@@ -37,6 +38,9 @@ type Plan struct {
 	Symlinks       []string     `json:"skipped_links,omitempty"`
 	MissingEnv     bool         `json:"missing_env,omitempty"`
 	Approval       bool         `json:"approval_required"`
+	Method         string       `json:"method,omitempty"`
+	FilesOnly      bool         `json:"files_only,omitempty"`
+	Partial        bool         `json:"unfinished_deploy,omitempty"`
 
 	manifest project.Manifest
 	shared   []string
@@ -53,6 +57,9 @@ func hasComposer(dir string) bool {
 
 // Shared lists the paths kept between releases.
 func Shared(c *config.Config) []string {
+	if len(c.Shared) == 0 && c.Recipe == "wordpress" {
+		return []string{"wp-content/uploads", "wp-config.php"}
+	}
 	if len(c.Shared) > 0 || c.Recipe != "laravel" {
 		return c.Shared
 	}
@@ -88,6 +95,22 @@ func hooks(list []string) []Command {
 	return out
 }
 
+// Effective is the config as it applies to this target: without a shell, no
+// recipe command can run, so dependencies must be uploaded.
+func (s *Session) Effective() *config.Config {
+	if !s.Target.FilesOnly() {
+		return s.Config
+	}
+	c := *s.Config
+	off := false
+	c.RecipeSteps = &off
+	c.Shared = nil
+	if c.Recipe == "laravel" {
+		c.Shared = []string{"storage", ".env"}
+	}
+	return &c
+}
+
 // Scan reads the local project according to the config.
 func Scan(c *config.Config, dir string) (*project.Result, error) {
 	exclude := c.Exclude
@@ -100,25 +123,39 @@ func Scan(c *config.Config, dir string) (*project.Result, error) {
 		exclude = append([]string{"/storage", "/bootstrap/cache/*.php", "/public/storage", "/public/hot"}, exclude...)
 		recipe = "" // without composer on the server, vendor must be uploaded
 	}
+	if c.Recipe == "wordpress" {
+		recipe = "wordpress" // these paths hold site data on every method
+	}
 	return project.Scan(dir, project.NewExcluder(recipe, exclude, Shared(c)))
 }
 
 // NewPlan compares the local project with the server.
 func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan {
+	c := s.Effective()
 	p := &Plan{
 		Target: s.Name, Server: s.Target.Address(), Path: s.Target.Path, Previous: state.Current,
 		Changes:        project.Compare(state.Manifest, local.Files),
 		Files:          len(local.Files),
-		BeforeActivate: append(append([]Command{}, recipeCommands(s.Config, dir)...), hooks(s.Config.Hooks.BeforeActivate)...),
+		BeforeActivate: append(append([]Command{}, recipeCommands(c, dir)...), hooks(s.Config.Hooks.BeforeActivate)...),
 		AfterActivate:  hooks(s.Config.Hooks.AfterActivate),
 		HealthCheck:    s.Target.HealthCheck,
 		Secrets:        local.Secrets,
 		Symlinks:       local.Symlinks,
 		Approval:       s.Target.NeedsTypedApproval(),
 		manifest:       local.Files,
-		shared:         Shared(s.Config),
+		shared:         Shared(c),
+		Method:         s.Target.Method,
+		FilesOnly:      s.Target.FilesOnly(),
 		dir:            dir,
 	}
+	p.Partial = state.Partial
+	// Send doubtful files again, whatever the old list says.
+	for _, f := range state.Dirty {
+		if _, ok := local.Files[f]; ok && !slices.Contains(p.Changes.Changed, f) {
+			p.Changes.Changed = append(p.Changes.Changed, f)
+		}
+	}
+	slices.Sort(p.Changes.Changed)
 	p.Commit, p.Dirty = project.Git(dir)
 	for _, list := range [][]string{p.Changes.Added, p.Changes.Changed} {
 		for _, f := range list {
@@ -131,7 +168,7 @@ func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan
 		}
 	}
 	// The ID covers everything an approval is meant to cover.
-	blob, _ := json.Marshal([]any{p.Target, p.Server, s.Target.Port, p.Path, p.Previous, p.Commit,
+	blob, _ := json.Marshal([]any{p.Target, p.Server, s.Target.Port, p.Method, s.Target.StatePath, p.Path, p.Previous, p.Commit,
 		p.manifest, p.shared, p.BeforeActivate, p.AfterActivate, p.HealthCheck})
 	sum := sha256.Sum256(blob)
 	p.ID = hex.EncodeToString(sum[:6])
