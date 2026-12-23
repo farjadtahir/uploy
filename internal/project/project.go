@@ -1,0 +1,252 @@
+// Package project inspects the local project: framework, files and hashes.
+package project
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+)
+
+// Entry describes one deployable file.
+type Entry struct {
+	Hash string `json:"h"`
+	Exec bool   `json:"x,omitempty"`
+	Size int64  `json:"s"`
+}
+
+// Manifest maps slash separated relative paths to file entries.
+type Manifest map[string]Entry
+
+// Detect guesses the recipe from files in dir.
+func Detect(dir string) (recipe, reason string) {
+	exists := func(name string) bool {
+		_, err := os.Stat(filepath.Join(dir, name))
+		return err == nil
+	}
+	if exists("artisan") {
+		return "laravel", "found an artisan file"
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "composer.json")); err == nil {
+		var c struct {
+			Require map[string]string `json:"require"`
+		}
+		if json.Unmarshal(data, &c) == nil && c.Require["laravel/framework"] != "" {
+			return "laravel", "composer.json requires Laravel"
+		}
+		return "php", "found composer.json"
+	}
+	if exists("index.php") {
+		return "php", "found index.php"
+	}
+	return "static", "no PHP files found at the top level"
+}
+
+// Never uploaded: tool folders and local settings.
+var alwaysExclude = []string{".git", ".uploy", "node_modules", ".DS_Store", "uploy.yaml"}
+
+// Never uploaded either, because they usually hold secrets.
+var secretExclude = []string{".env", ".env.*", "*.pem", "*.key", "*.p12", "*.ppk", "id_rsa*", "id_ed25519*", "auth.json"}
+
+var recipeExclude = map[string][]string{
+	"laravel": {"/storage", "/vendor", "/bootstrap/cache/*.php", "/public/storage", "/public/hot"},
+}
+
+// Matches reports whether rel is matched by a pattern. A pattern containing a
+// slash is anchored at the project root; otherwise it matches a name anywhere.
+func Matches(pattern, rel string) bool {
+	trimmed := strings.Trim(pattern, "/")
+	if !strings.HasPrefix(pattern, "/") && !strings.Contains(trimmed, "/") {
+		ok, _ := path.Match(trimmed, path.Base(rel))
+		return ok
+	}
+	ok, _ := path.Match(trimmed, rel)
+	return ok
+}
+
+func matchesAny(patterns []string, rel string) bool {
+	for _, p := range patterns {
+		if Matches(p, rel) {
+			return true
+		}
+	}
+	return false
+}
+
+// Excluder decides which paths stay local.
+type Excluder struct{ patterns []string }
+
+// NewExcluder combines the recipe defaults, user patterns and shared paths.
+func NewExcluder(recipe string, user, shared []string) *Excluder {
+	p := append([]string{}, alwaysExclude...)
+	p = append(p, recipeExclude[recipe]...)
+	p = append(p, user...)
+	for _, s := range shared {
+		p = append(p, "/"+s)
+	}
+	return &Excluder{patterns: p}
+}
+
+// Secret reports whether a path is held back because it may contain secrets.
+func Secret(rel string) bool {
+	// Installed libraries ship public certificates, and .env.example is a template.
+	if rel == ".env.example" || strings.HasPrefix(rel, "vendor/") {
+		return false
+	}
+	return matchesAny(secretExclude, rel)
+}
+
+// Excluded reports whether a relative path is left out.
+func (e *Excluder) Excluded(rel string) bool {
+	return Secret(rel) || matchesAny(e.patterns, rel)
+}
+
+// Result is what Scan found.
+type Result struct {
+	Files    Manifest
+	Symlinks []string // skipped, they are not uploaded
+	Secrets  []string // held back on purpose
+}
+
+// Scan hashes every deployable file under dir.
+func Scan(dir string, ex *Excluder) (*Result, error) {
+	var files []string
+	res := &Result{}
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil || rel == "." {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if Secret(rel) {
+			res.Secrets = append(res.Secrets, rel)
+		}
+		if ex.Excluded(rel) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.ContainsAny(rel, "\n\r") {
+			return fmt.Errorf("a file name contains a line break: %q", rel)
+		}
+		switch {
+		case d.IsDir():
+		case d.Type().IsRegular():
+			files = append(files, rel)
+		default:
+			res.Symlinks = append(res.Symlinks, rel)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	m := make(Manifest, len(files))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	var first error
+	jobs := make(chan string)
+	for range runtime.NumCPU() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for rel := range jobs {
+				entry, err := hashFile(filepath.Join(dir, filepath.FromSlash(rel)))
+				mu.Lock()
+				if err != nil && first == nil {
+					first = err
+				}
+				m[rel] = entry
+				mu.Unlock()
+			}
+		}()
+	}
+	for _, f := range files {
+		jobs <- f
+	}
+	close(jobs)
+	wg.Wait()
+	res.Files = m
+	return res, first
+}
+
+func hashFile(p string) (Entry, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return Entry{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return Entry{}, err
+	}
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return Entry{}, err
+	}
+	return Entry{Hash: hex.EncodeToString(h.Sum(nil)), Exec: info.Mode()&0o111 != 0, Size: n}, nil
+}
+
+// Diff lists what must change on the server to turn old into new.
+type Diff struct {
+	Added   []string `json:"added"`
+	Changed []string `json:"changed"`
+	Removed []string `json:"removed"`
+}
+
+// Empty reports whether nothing changes.
+func (d Diff) Empty() bool { return len(d.Added)+len(d.Changed)+len(d.Removed) == 0 }
+
+// Compare returns the difference between two manifests.
+func Compare(old, new Manifest) Diff {
+	d := Diff{Added: []string{}, Changed: []string{}, Removed: []string{}}
+	for p, e := range new {
+		prev, ok := old[p]
+		switch {
+		case !ok:
+			d.Added = append(d.Added, p)
+		case prev.Hash != e.Hash || prev.Exec != e.Exec:
+			d.Changed = append(d.Changed, p)
+		}
+	}
+	for p := range old {
+		if _, ok := new[p]; !ok {
+			d.Removed = append(d.Removed, p)
+		}
+	}
+	sort.Strings(d.Added)
+	sort.Strings(d.Changed)
+	sort.Strings(d.Removed)
+	return d
+}
+
+// Git returns the short commit and whether there are uncommitted changes.
+func Git(dir string) (commit string, dirty bool) {
+	run := func(args ...string) (string, error) {
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		out, err := cmd.Output()
+		return strings.TrimSpace(string(out)), err
+	}
+	commit, err := run("rev-parse", "--short", "HEAD")
+	if err != nil {
+		return "", false
+	}
+	status, _ := run("status", "--porcelain")
+	return commit, status != ""
+}

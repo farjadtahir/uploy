@@ -1,0 +1,531 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"os/exec"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/farjadtahir/uploy/internal/config"
+	"github.com/farjadtahir/uploy/internal/deploy"
+	"github.com/farjadtahir/uploy/internal/ui"
+)
+
+// makePlan builds the project, reads the server and compares the two.
+func (a *app) makePlan(c *config.Config, s *deploy.Session) (*deploy.Plan, error) {
+	u := a.ui
+	dir := a.projectDir()
+	if !a.o.noBuild {
+		for _, h := range c.Hooks.Build {
+			step := u.Step("Building " + u.Dim(ui.Clean(h)))
+			shell, flag := "sh", "-c"
+			if runtime.GOOS == "windows" {
+				shell, flag = "cmd", "/c"
+			}
+			cmd := exec.CommandContext(a.ctx, shell, flag, h)
+			cmd.Dir = dir
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				step.Fail()
+				lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+				return nil, fail("Nothing was sent to the server. Fix the build and try again.",
+					"the build command %q failed\n%s", h, strings.Join(lines[max(0, len(lines)-12):], "\n"))
+			}
+			step.Done("")
+		}
+	}
+	step := u.Step("Reading local files")
+	local, err := deploy.Scan(c, dir)
+	if err != nil {
+		step.Fail()
+		return nil, err
+	}
+	if len(local.Files) == 0 {
+		step.Fail()
+		return nil, fail("Check the folder and the exclude list in "+a.configPath(), "there are no files to deploy")
+	}
+	step.Done(ui.Plural(len(local.Files), "file"))
+
+	step = u.Step("Comparing with " + s.Target.Address())
+	state, err := s.State(a.ctx)
+	if err != nil {
+		step.Fail()
+		return nil, err
+	}
+	detail := "first deploy"
+	if state.Current != "" {
+		detail = "live release " + state.Current
+	}
+	step.Done(detail)
+	return s.NewPlan(dir, local, state), nil
+}
+
+const shortList = 8
+
+func (a *app) showPlan(p *deploy.Plan) {
+	u := a.ui
+	u.Println()
+	d := p.Changes
+	if d.Empty() {
+		u.Println("  " + u.Bold("No file changes") + u.Dim(" since the live release"))
+	} else {
+		u.Printf("  %s   %s   %s   %s\n",
+			u.Green(fmt.Sprintf("+ %d added", len(d.Added))),
+			u.Yellow(fmt.Sprintf("~ %d changed", len(d.Changed))),
+			u.Red(fmt.Sprintf("- %d removed", len(d.Removed))),
+			u.Dim(ui.Bytes(p.UploadBytes)+" to upload"))
+		u.Println()
+		shown := 0
+		for _, group := range []struct {
+			mark  string
+			paint func(string) string
+			files []string
+		}{{"-", u.Red, d.Removed}, {"~", u.Yellow, d.Changed}, {"+", u.Green, d.Added}} {
+			for _, f := range group.files {
+				if !a.o.files && shown >= shortList {
+					break
+				}
+				u.Println("    " + group.paint(group.mark) + " " + ui.Clean(f))
+				shown++
+			}
+		}
+		if rest := len(d.Added) + len(d.Changed) + len(d.Removed) - shown; rest > 0 {
+			u.Println("    " + u.Dim(fmt.Sprintf("and %d more (use --files to list them all)", rest)))
+		}
+	}
+	u.Println()
+
+	n := 1
+	for _, g := range []struct {
+		title string
+		list  []deploy.Command
+	}{{"On the server, before the switch", p.BeforeActivate}, {"On the server, after the switch", p.AfterActivate}} {
+		if len(g.list) == 0 {
+			continue
+		}
+		u.Section(g.title)
+		for _, c := range g.list {
+			from := ""
+			if c.Source == "hook" {
+				from = u.Dim("  your hook")
+			}
+			u.Printf("    %s %s%s\n", u.Dim(fmt.Sprintf("%d.", n)), ui.Clean(c.Run), from)
+			n++
+		}
+		u.Println()
+	}
+
+	commit := ""
+	if p.Commit != "" {
+		commit = p.Commit
+		if p.Dirty {
+			commit += u.Yellow(" with uncommitted changes")
+		}
+	}
+	rows := [][2]string{{"Server", p.Server + ":" + p.Path}}
+	if commit != "" {
+		rows = append(rows, [2]string{"Commit", commit})
+	}
+	if p.HealthCheck != "" {
+		rows = append(rows, [2]string{"Health check", p.HealthCheck})
+	}
+	rows = append(rows, [2]string{"Plan ID", p.ID})
+	u.KeyValues(rows)
+
+	if n := len(p.Secrets); n > 0 {
+		names := p.Secrets[:min(n, 3)]
+		more := ""
+		if n > 3 {
+			more = fmt.Sprintf(" and %d more", n-3)
+		}
+		u.Println()
+		u.Info(u.Dim("Kept on this computer: " + ui.Clean(strings.Join(names, ", ")) + more))
+	}
+	if n := len(p.Symlinks); n > 0 {
+		u.Println()
+		u.Warn(fmt.Sprintf("%s will not be uploaded, for example %s", ui.Plural(n, "local link"), ui.Clean(p.Symlinks[0])))
+	}
+	if strings.Contains(strings.Join(commandsOf(p), " "), "migrate") {
+		u.Println()
+		u.Warn("Migrations change the database. Rollback restores code, not data.")
+	}
+	if p.MissingEnv {
+		u.Println()
+		u.Warn(p.Path + "/shared/.env does not exist on the server yet")
+	}
+	u.Println()
+}
+
+func commandsOf(p *deploy.Plan) []string {
+	var out []string
+	for _, c := range append(append([]deploy.Command{}, p.BeforeActivate...), p.AfterActivate...) {
+		out = append(out, c.Run)
+	}
+	return out
+}
+
+func (a *app) planCmd() error {
+	c, s, err := a.session("plan")
+	if err != nil {
+		return err
+	}
+	a.ui.Header("plan", s.Name)
+	p, err := a.makePlan(c, s)
+	if err != nil {
+		return err
+	}
+	if a.o.json {
+		return a.emit(p)
+	}
+	a.showPlan(p)
+	a.ui.Hint("Nothing was changed. Deploy this plan with: uploy deploy " + s.Name + " --plan " + p.ID)
+	a.ui.Println()
+	return nil
+}
+
+// approve gets a person's yes, or the flag that stands in for it.
+func (a *app) approve(s *deploy.Session, action, question string) error {
+	u := a.ui
+	if s.Target.NeedsTypedApproval() {
+		if a.o.confirm == s.Name {
+			return nil
+		}
+		if a.o.confirm != "" || !u.Interactive() || a.o.json || a.o.quiet {
+			return fail("Add --confirm "+s.Name+" once a person has approved it.", "%s is protected, so nothing was changed", s.Name)
+		}
+		u.Println("  " + u.Yellow(s.Name+" is protected."))
+		answer, err := u.Ask("Type "+s.Name+" to "+action, "", "", nil)
+		if err != nil {
+			return err
+		}
+		if answer != s.Name {
+			return ui.ErrCancelled
+		}
+		u.Println()
+		return nil
+	}
+	if a.o.yes || a.o.confirm == s.Name {
+		return nil
+	}
+	if !u.Interactive() || a.o.json || a.o.quiet {
+		return fail("Add --yes to run without a question.", "approval is needed, so nothing was changed")
+	}
+	ok, err := u.Confirm(question, false)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ui.ErrCancelled
+	}
+	u.Println()
+	return nil
+}
+
+type reporter struct {
+	u    *ui.UI
+	step *ui.Step
+}
+
+func (r *reporter) Begin(label string)         { r.step = r.u.Step(ui.Clean(label)) }
+func (r *reporter) Progress(done, total int64) { r.step.Progress(done, total) }
+func (r *reporter) End(detail string)          { r.step.Done(detail) }
+func (r *reporter) Fail()                      { r.step.Fail() }
+
+func (a *app) deployCmd() error {
+	c, s, err := a.session("deploy")
+	if err != nil {
+		return err
+	}
+	u := a.ui
+	u.Header("deploy", s.Name)
+	start := time.Now()
+	p, err := a.makePlan(c, s)
+	if err != nil {
+		return err
+	}
+	if a.o.plan != "" && a.o.plan != p.ID {
+		return fail("Review the new plan with: uploy plan "+s.Name,
+			"the project or server changed since plan %s was made, so nothing was deployed", a.o.plan)
+	}
+	if a.o.dryRun {
+		if a.o.json {
+			return a.emit(p)
+		}
+		a.showPlan(p)
+		u.Hint("Dry run: nothing was changed.")
+		u.Println()
+		return nil
+	}
+	a.showPlan(p)
+	if p.MissingEnv {
+		return fail(fmt.Sprintf("Create it, then deploy again:\nssh %s 'mkdir -p %s/shared && nano %s/shared/.env'", p.Server, p.Path, p.Path),
+			"the server has no environment file yet, so nothing was deployed")
+	}
+	// Nothing to send and nothing to run.
+	if p.Previous != "" && p.Changes.Empty() && len(p.BeforeActivate) == 0 && len(p.AfterActivate) == 0 {
+		u.Success("Already up to date")
+		u.Println()
+		if a.o.json {
+			return a.emit(map[string]any{"deployed": false, "reason": "up to date", "release": p.Previous})
+		}
+		return nil
+	}
+	waiting := time.Now()
+	if err := a.approve(s, "deploy", "Deploy to "+s.Name+"?"); err != nil {
+		return err
+	}
+	start = start.Add(time.Since(waiting)) // do not count the time spent deciding
+
+	unlock, err := s.Lock(a.ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	state, err := s.State(a.ctx)
+	if err != nil {
+		return err
+	}
+	if state.Current != p.Previous {
+		return fail("Run the deploy again to see a fresh plan.", "someone else deployed while you were deciding, so nothing was changed")
+	}
+	release, err := s.Apply(a.ctx, p, &reporter{u: u})
+	if err != nil {
+		return err
+	}
+
+	healthy := ""
+	if p.HealthCheck != "" {
+		step := u.Step("Checking " + p.HealthCheck)
+		status, err := deploy.Healthy(a.ctx, p.HealthCheck)
+		if err != nil {
+			step.Fail()
+			return a.unhealthy(s, release, p.Previous, err)
+		}
+		step.Done(status)
+		healthy = status
+	}
+	took := time.Since(start).Round(100 * time.Millisecond)
+	if a.o.json {
+		return a.emit(map[string]any{"deployed": true, "target": s.Name, "release": release, "previous": p.Previous,
+			"health": healthy, "seconds": took.Seconds()})
+	}
+	u.Println()
+	u.Println("  " + u.Green("●") + " " + u.Bold("Deployed to "+s.Name) + u.Dim(fmt.Sprintf("  release %s in %s", release, took)))
+	if p.Previous != "" {
+		u.Hint("Undo with: uploy rollback " + s.Name)
+	}
+	u.Println()
+	return nil
+}
+
+func (a *app) unhealthy(s *deploy.Session, release, previous string, cause error) error {
+	u := a.ui
+	if previous == "" {
+		return fail("This is the first release, so there is nothing to go back to.",
+			"release %s is live but the health check failed\n%v", release, cause)
+	}
+	back := a.o.autoRollback
+	if !back && u.Interactive() && !a.o.json && !a.o.quiet && a.ctx.Err() == nil {
+		u.Println()
+		u.Println("  " + u.Red("The site did not answer correctly: ") + ui.Clean(cause.Error()))
+		yes, err := u.Confirm("Roll back to "+previous+" now?", true)
+		if err != nil {
+			return err
+		}
+		back = yes
+	}
+	if !back {
+		return fail("To undo it, run: uploy rollback "+s.Name,
+			"release %s is live but the health check failed\n%v", release, cause)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := s.Rollback(ctx, previous); err != nil {
+		return fail("Run it again with: uploy rollback "+s.Name, "the rollback failed, %s is still live\n%v", release, err)
+	}
+	return fail("Database changes, if any, were not reversed.",
+		"health check failed, so %s was rolled back to %s\n%v", s.Name, previous, cause)
+}
+
+func (a *app) rollbackCmd() error {
+	_, s, err := a.session("rollback")
+	if err != nil {
+		return err
+	}
+	u := a.ui
+	u.Header("rollback", s.Name)
+	step := u.Step("Reading releases from " + s.Target.Address())
+	state, err := s.State(a.ctx)
+	if err != nil {
+		step.Fail()
+		return err
+	}
+	step.Done("")
+	current, ok := state.Find(state.Current)
+	id := a.o.to
+	if id == "" {
+		if !ok || current.Previous == "" {
+			return fail("See what is there with: uploy releases "+s.Name, "there is no earlier release to go back to")
+		}
+		id = current.Previous
+	}
+	target, ok := state.Find(id)
+	if !ok {
+		return fail("See what is there with: uploy releases "+s.Name, "release %s is not on the server", id)
+	}
+	if id == state.Current {
+		return fail("", "release %s is already live", id)
+	}
+	u.Println()
+	u.KeyValues([][2]string{
+		{"Live now", state.Current},
+		{"Go back to", u.Accent(id) + u.Dim("  "+describe(target))},
+	})
+	u.Println()
+	u.Warn("Only code is restored. Database changes and shared files stay as they are.")
+	u.Println()
+	if a.o.dryRun {
+		u.Hint("Dry run: nothing was changed.")
+		u.Println()
+		return nil
+	}
+	if err := a.approve(s, "roll back", "Roll back "+s.Name+"?"); err != nil {
+		return err
+	}
+	unlock, err := s.Lock(a.ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	step = u.Step("Switching the live release")
+	if err := s.Rollback(a.ctx, id); err != nil {
+		step.Fail()
+		return err
+	}
+	step.Done("")
+	if s.Target.HealthCheck != "" {
+		step = u.Step("Checking " + s.Target.HealthCheck)
+		status, err := deploy.Healthy(a.ctx, s.Target.HealthCheck)
+		if err != nil {
+			step.Fail()
+			return fail("Check the site and the server logs.", "rolled back to %s but the health check failed\n%v", id, err)
+		}
+		step.Done(status)
+	}
+	u.Println()
+	u.Println("  " + u.Green("●") + " " + u.Bold(s.Name+" is back on "+id))
+	u.Println()
+	if a.o.json {
+		return a.emit(map[string]any{"target": s.Name, "release": id, "from": state.Current})
+	}
+	return nil
+}
+
+func describe(r deploy.Release) string {
+	parts := []string{when(r.At)}
+	if r.Commit != "" {
+		parts = append(parts, r.Commit)
+	}
+	if r.By != "" {
+		parts = append(parts, "by "+r.By)
+	}
+	return ui.Clean(strings.Join(parts, " · "))
+}
+
+func when(at string) string {
+	t, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return at
+	}
+	return t.Local().Format("2 Jan 15:04")
+}
+
+func (a *app) releasesCmd() error {
+	_, s, err := a.session("releases")
+	if err != nil {
+		return err
+	}
+	u := a.ui
+	u.Header("releases", s.Name)
+	state, err := s.State(a.ctx)
+	if err != nil {
+		return err
+	}
+	if a.o.json {
+		return a.emit(append([]deploy.Release{}, state.Releases...))
+	}
+	if len(state.Releases) == 0 {
+		u.Println("  Nothing has been deployed yet.")
+		u.Println()
+		return nil
+	}
+	hasCommit := slices.ContainsFunc(state.Releases, func(r deploy.Release) bool { return r.Commit != "" })
+	head := []string{"RELEASE", "DEPLOYED", "BY", "FILES", ""}
+	if hasCommit {
+		head = []string{"RELEASE", "DEPLOYED", "COMMIT", "BY", "FILES", ""}
+	}
+	var rows [][]string
+	for _, r := range state.Releases {
+		live := ""
+		if r.Current {
+			live = "● live"
+		}
+		row := []string{ui.Clean(r.ID), when(r.At)}
+		if hasCommit {
+			commit := r.Commit
+			if r.Dirty {
+				commit += " +edits"
+			}
+			row = append(row, ui.Clean(commit))
+		}
+		rows = append(rows, append(row, ui.Clean(r.By), fmt.Sprint(r.Files), live))
+	}
+	u.Table(head, rows, func(_, col int, v string) string {
+		switch col {
+		case 0:
+			return u.Accent(v)
+		case len(head) - 1:
+			return u.Green(v)
+		}
+		return v
+	})
+	u.Println()
+	return nil
+}
+
+func (a *app) unlockCmd() error {
+	_, s, err := a.session("unlock")
+	if err != nil {
+		return err
+	}
+	u := a.ui
+	u.Header("unlock", s.Name)
+	if a.o.dryRun {
+		u.Hint("Dry run: the lock was not touched.")
+		return nil
+	}
+	if !a.o.yes {
+		if !u.Interactive() || a.o.json || a.o.quiet {
+			return fail("Add --yes once you are sure no deploy is running.", "unlocking needs confirmation")
+		}
+		ok, err := u.Confirm("Is it certain that no deploy is running on "+s.Name+"?", false)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ui.ErrCancelled
+		}
+	}
+	if err := s.Unlock(a.ctx); err != nil {
+		return err
+	}
+	u.Success("Lock cleared")
+	u.Println()
+	if a.o.json {
+		return a.emit(map[string]any{"target": s.Name, "unlocked": true})
+	}
+	return nil
+}

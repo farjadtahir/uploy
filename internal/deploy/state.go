@@ -1,0 +1,125 @@
+// Package deploy plans releases and applies them on a server.
+//
+// Server layout:
+//
+//	<path>/releases/<id>   one folder per deploy
+//	<path>/shared          files kept between releases
+//	<path>/current         link to the live release
+//	<path>/.uploy          manifests, lock and history
+package deploy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/farjadtahir/uploy/internal/config"
+	"github.com/farjadtahir/uploy/internal/project"
+	"github.com/farjadtahir/uploy/internal/remote"
+)
+
+// Release is one deploy that reached the live link.
+type Release struct {
+	ID       string `json:"id"`
+	Previous string `json:"previous,omitempty"`
+	Commit   string `json:"commit,omitempty"`
+	Dirty    bool   `json:"dirty,omitempty"`
+	By       string `json:"by,omitempty"`
+	At       string `json:"at"`
+	Files    int    `json:"files"`
+	Current  bool   `json:"current,omitempty"`
+}
+
+// State is what is on the server now.
+type State struct {
+	Current  string
+	HasEnv   bool
+	Releases []Release // newest first
+	Manifest project.Manifest
+}
+
+// Find returns the release with id.
+func (s *State) Find(id string) (Release, bool) {
+	for _, r := range s.Releases {
+		if r.ID == id {
+			return r, true
+		}
+	}
+	return Release{}, false
+}
+
+var idPattern = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}(-[0-9]{3})?$`)
+
+// Session talks to one target.
+type Session struct {
+	Config *config.Config
+	Name   string
+	Target *config.Target
+	Server remote.Server
+}
+
+// NewSession resolves a target from the config.
+func NewSession(c *config.Config, name string) (*Session, error) {
+	t, err := c.Resolve(name)
+	if err != nil {
+		return nil, err
+	}
+	return &Session{Config: c, Name: name, Target: t, Server: remote.Server{
+		Host: t.Host, User: t.User, Port: t.Port, IdentityFile: expandHome(t.IdentityFile),
+	}}, nil
+}
+
+// at returns a quoted path below the target folder.
+func (s *Session) at(parts ...string) string {
+	return remote.Quote(path.Join(append([]string{s.Target.Path}, parts...)...))
+}
+
+// State reads the live release and its history in one round trip.
+func (s *Session) State(ctx context.Context) (*State, error) {
+	script := `root=` + s.at() + `
+cur=""
+if [ -L "$root/current" ]; then cur=$(basename "$(readlink "$root/current")")
+elif [ -e "$root/current" ]; then cur="!"; fi
+echo "$cur"
+if [ -f "$root/shared/.env" ]; then echo 1; else echo 0; fi
+for f in "$root"/.uploy/manifests/*.meta; do
+  [ -f "$f" ] && [ -d "$root/releases/$(basename "$f" .meta)" ] && cat "$f"
+done
+echo ---
+if [ -n "$cur" ] && [ -f "$root/.uploy/manifests/$cur.json" ]; then cat "$root/.uploy/manifests/$cur.json"; fi`
+	out, err := s.Server.Run(ctx, script, nil)
+	if err != nil {
+		return nil, err
+	}
+	head, manifest, ok := strings.Cut(out, "---\n")
+	lines := strings.Split(head, "\n")
+	if !ok || len(lines) < 2 {
+		return nil, errors.New("the server sent an unexpected reply; check that its shell prints nothing on login")
+	}
+	st := &State{Current: lines[0], HasEnv: lines[1] == "1", Manifest: project.Manifest{}}
+	if st.Current == "!" {
+		return nil, fmt.Errorf("%s/current is a real folder, not an UpLoy link.\nMove it aside first; UpLoy will not overwrite it.", s.Target.Path)
+	}
+	if st.Current != "" && !idPattern.MatchString(st.Current) {
+		return nil, fmt.Errorf("%s/current points to something UpLoy did not create", s.Target.Path)
+	}
+	for _, l := range lines[2:] {
+		var r Release
+		if json.Unmarshal([]byte(l), &r) == nil && idPattern.MatchString(r.ID) {
+			r.Current = r.ID == st.Current
+			st.Releases = append(st.Releases, r)
+		}
+	}
+	sort.Slice(st.Releases, func(i, j int) bool { return st.Releases[i].ID > st.Releases[j].ID })
+	if strings.TrimSpace(manifest) != "" {
+		if err := json.Unmarshal([]byte(manifest), &st.Manifest); err != nil {
+			return nil, fmt.Errorf("the file list of release %s on the server is damaged: %w", st.Current, err)
+		}
+	}
+	return st, nil
+}
