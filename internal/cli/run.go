@@ -196,6 +196,15 @@ func (a *app) showPlan(p *deploy.Plan) {
 		u.Println()
 		u.Info(u.Dim("Kept on this computer: " + ui.Clean(strings.Join(names, ", ")) + more))
 	}
+	if n := len(p.Risky); n > 0 {
+		names := p.Risky[:min(n, 5)]
+		more := ""
+		if n > 5 {
+			more = fmt.Sprintf(" and %d more", n-5)
+		}
+		u.Println()
+		u.Warn("These will be uploaded and may hold private data: " + ui.Clean(strings.Join(names, ", ")) + more + ". Add them to exclude to keep them here.")
+	}
 	if n := len(p.Symlinks); n > 0 {
 		u.Println()
 		u.Warn(fmt.Sprintf("%s will not be uploaded, for example %s", ui.Plural(n, "local link"), ui.Clean(p.Symlinks[0])))
@@ -389,7 +398,7 @@ func (a *app) deployCmd() error {
 		status, err := deploy.Healthy(a.ctx, p.HealthCheck)
 		if err != nil {
 			step.Fail()
-			return a.unhealthy(c, s, release, p.Previous, err)
+			return a.unhealthy(c, s, release, p, err)
 		}
 		step.Done(status)
 		healthy = status
@@ -411,11 +420,11 @@ func (a *app) deployCmd() error {
 	return nil
 }
 
-func (a *app) unhealthy(c *config.Config, s *deploy.Session, release, previous string, cause error) error {
-	u := a.ui
+func (a *app) unhealthy(c *config.Config, s *deploy.Session, release string, p *deploy.Plan, cause error) error {
+	u, previous := a.ui, p.Previous
 	a.notify(c, s, "failure", release, "the health check did not pass")
 	a.showWarnings(s)
-	if previous == "" {
+	if !p.CanUndo() {
 		return fail("This is the first release, so there is nothing to go back to.",
 			"release %s is live but the health check failed\n%v", release, cause)
 	}
@@ -423,7 +432,11 @@ func (a *app) unhealthy(c *config.Config, s *deploy.Session, release, previous s
 	if !back && u.Interactive() && !a.o.json && !a.o.quiet && a.ctx.Err() == nil {
 		u.Println()
 		u.Println("  " + u.Red("The site did not answer correctly: ") + ui.Clean(cause.Error()))
-		yes, err := u.Confirm("Roll back to "+previous+" now?", true)
+		question := "Roll back to " + previous + " now?"
+		if previous == "" {
+			question = "Roll back the servers that have an earlier release?"
+		}
+		yes, err := u.Confirm(question, true)
 		if err != nil {
 			return err
 		}
@@ -433,15 +446,20 @@ func (a *app) unhealthy(c *config.Config, s *deploy.Session, release, previous s
 		return fail("To undo it, run: uploy rollback "+s.Name,
 			"release %s is live but the health check failed\n%v", release, cause)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	err := s.Rollback(ctx, previous)
+	stayed, err := s.Undo(ctx, p)
 	if err == nil {
 		a.notify(c, s, "rollback", previous, "")
 	}
 	a.showWarnings(s)
 	if err != nil {
 		return fail("Run it again with: uploy rollback "+s.Name, "the rollback failed, %s is still live\n%v", release, err)
+	}
+	if len(stayed) > 0 {
+		return fail("Check those servers. Database changes, if any, were not reversed.",
+			"health check failed and %s was only partly rolled back: %s had no earlier release and still runs %s\n%v",
+			s.Name, strings.Join(stayed, ", "), release, cause)
 	}
 	return fail("Database changes, if any, were not reversed.",
 		"health check failed, so %s was rolled back to %s\n%v", s.Name, previous, cause)

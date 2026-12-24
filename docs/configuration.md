@@ -31,6 +31,8 @@ targets:
 
 Database files matching `database/*.sqlite*` are never uploaded, removed or restored.
 
+The plan also warns before it uploads database dumps (`*.sql`), archives, `*.bak` files, `.npmrc` and `credentials.json`. They are still uploaded unless you add them to `exclude`.
+
 Over SSH, `database/database.sqlite` is kept in `<path>/shared/database`, so deploys and rollbacks use the same data. A new site with `DB_CONNECTION=sqlite` gets an empty database there. The web server user must be able to write to that folder. A site deployed with 0.4.1 or earlier has its database moved there on the next deploy.
 
 For a database with another name, keep it outside the releases, for example in `<path>/shared`, and give its full path in `DB_DATABASE`.

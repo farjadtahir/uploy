@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -185,7 +186,24 @@ func Frontend(dir string) (folder, build string) {
 var alwaysExclude = []string{".git", ".uploy", "node_modules", ".DS_Store", "uploy.yaml", ".github", ".gitlab", ".gitlab-ci.yml"}
 
 // Never uploaded either, because they usually hold secrets.
-var secretExclude = []string{".env", ".env.*", "*.pem", "*.key", "*.p12", "*.ppk", "id_rsa*", "id_ed25519*", "auth.json"}
+var secretExclude = []string{".env", ".env.*", "*.pem", "*.key", "*.p12", "*.ppk", "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa*", "auth.json"}
+
+// Uploaded, because a site can need them, but worth a warning: they often hold
+// passwords or a copy of the data.
+var riskyUploads = []string{"*.sql", "*.sql.gz", "*.zip", "*.tar", "*.tar.gz", "*.tgz", "*.bak", ".npmrc", "credentials.json"}
+
+// Risky lists the files about to be deployed that deserve a second look.
+// Installed libraries are left out.
+func Risky(files Manifest) []string {
+	var out []string
+	for rel := range files {
+		if !strings.HasPrefix(rel, "vendor/") && matchesAny(riskyUploads, strings.ToLower(rel)) {
+			out = append(out, rel)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
 
 // Site data and local settings that belong to the server.
 var recipeExclude = map[string][]string{

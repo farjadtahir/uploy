@@ -384,15 +384,19 @@ func (a *app) toolDeploy(args map[string]string) (any, error) {
 		status, err := deploy.Healthy(a.ctx, p.HealthCheck)
 		if err != nil {
 			a.notify(c, s, "failure", release, "the health check did not pass")
-			if p.Previous == "" {
+			if !p.CanUndo() {
 				return nil, fail("Check the site.", "release %s is live but the health check failed: %v", release, err)
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			if rerr := s.Rollback(ctx, p.Previous); rerr != nil {
+			stayed, rerr := s.Undo(ctx, p)
+			if rerr != nil {
 				return nil, fail("A person should roll back now.", "release %s is live, its health check failed and the rollback failed: %v", release, rerr)
 			}
 			a.notify(c, s, "rollback", p.Previous, "")
+			if len(stayed) > 0 {
+				return nil, fail("A person should check those servers.", "the health check failed and the deploy was only partly rolled back: %s had no earlier release and still runs %s: %v", strings.Join(stayed, ", "), release, err)
+			}
 			return nil, fail("Database changes, if any, were not reversed.", "the health check failed, so the deploy was rolled back to %s: %v", p.Previous, err)
 		}
 		out["health"] = status

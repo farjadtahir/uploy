@@ -113,6 +113,16 @@ func parse(args []string) (options, []string, error) {
 	}
 }
 
+// stopSignals are those that end a command cleanly, releasing the deploy lock.
+// SIGHUP is sent when the terminal closes; under nohup it stays ignored.
+func stopSignals() []os.Signal {
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
+	}
+	return signals
+}
+
 // Run executes one command line and returns the exit code.
 func Run(args []string) int {
 	o, words, err := parse(args)
@@ -122,7 +132,7 @@ func Run(args []string) int {
 		return 2
 	}
 	u.Quiet = o.quiet || o.json
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), stopSignals()...)
 	defer stop()
 	u.Cancel = ctx.Done()
 	a := &app{ctx: ctx, ui: u, o: o}
@@ -176,18 +186,34 @@ func explain(err error, a *app) (message, next string) {
 	if len(a.args) > 0 {
 		target = a.args[0]
 	}
+	var on *deploy.ServerError
+	host := ""
+	if errors.As(err, &on) {
+		host = on.Host
+	}
 	switch {
 	case errors.As(err, &p):
 		return p.message, p.next
 	case errors.As(err, &locked):
-		return locked.Error(), "Wait for it to finish. If it was interrupted, run: uploy unlock " + target
+		message = locked.Error()
+		if host != "" {
+			message = host + ": " + message
+		}
+		return message, "Wait for it to finish. If it was interrupted, run: uploy unlock " + target
 	case errors.As(err, &failed):
 		next = "The live site was not changed."
 		if failed.Partial {
 			next = "Some files were changed and others were not. Run the same command again to finish."
 		}
-		if failed.Live {
+		switch {
+		case failed.Unknown:
+			next = "UpLoy could not confirm which release is live. Check with: uploy releases " + target
+		case len(failed.Still) > 0:
+			next = "The new release is still live on " + strings.Join(failed.Still, ", ") + ". Fix the cause and deploy again."
+		case failed.Live:
 			next = "The new release is live. To undo it, run: uploy rollback " + target
+		case failed.Undone:
+			next = "The switch was undone, so the earlier release is live again."
 		}
 		return failed.Error(), next
 	case errors.As(err, &re) && re.Connection():
@@ -201,7 +227,11 @@ func explain(err error, a *app) (message, next string) {
 		case strings.Contains(re.Stderr, "Permission denied"):
 			advice = "Add your key to the server, or load it with ssh-add. UpLoy does not use passwords."
 		}
-		return "could not connect\n" + re.Error(), advice
+		what := "could not connect"
+		if host != "" {
+			what += " to " + host
+		}
+		return what + "\n" + re.Error(), advice
 	case errors.Is(err, ui.ErrCancelled):
 		return err.Error(), ""
 	}

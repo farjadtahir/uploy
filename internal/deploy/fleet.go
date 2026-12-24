@@ -46,7 +46,39 @@ func (s *Session) on(n *Session, err error) error {
 	if err == nil || len(s.peers) == 0 {
 		return err
 	}
-	return fmt.Errorf("%s: %w", n.Target.Address(), err)
+	return &ServerError{Host: n.Target.Address(), Err: err}
+}
+
+// ServerError says which of several servers an error came from.
+type ServerError struct {
+	Host string
+	Err  error
+}
+
+func (e *ServerError) Error() string { return e.Host + ": " + e.Err.Error() }
+func (e *ServerError) Unwrap() error { return e.Err }
+
+// CanUndo reports whether any server had a release before this plan.
+func (p *Plan) CanUndo() bool {
+	return p.Previous != "" || slices.ContainsFunc(p.others, func(o *Plan) bool { return o.Previous != "" })
+}
+
+// Undo takes each server back to the release it had before this plan was
+// applied. stayed lists those that had none, which still run the new one. The
+// caller holds the lock.
+func (s *Session) Undo(ctx context.Context, p *Plan) (stayed []string, err error) {
+	defer s.gather()
+	plans := append([]*Plan{p}, p.others...)
+	for i, n := range s.Servers() {
+		if i >= len(plans) || plans[i].Previous == "" {
+			stayed = append(stayed, n.Target.Address())
+			continue
+		}
+		if failed := n.rollback(ctx, plans[i].Previous); failed != nil && err == nil {
+			err = s.on(n, failed)
+		}
+	}
+	return stayed, err
 }
 
 // State reads what is live. With several servers it is the first one's, and

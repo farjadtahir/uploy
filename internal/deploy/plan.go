@@ -56,6 +56,7 @@ type Plan struct {
 	LocalAfter     []string     `json:"on_your_computer_after,omitempty"`
 	HealthCheck    string       `json:"health_check,omitempty"`
 	Secrets        []string     `json:"kept_local,omitempty"`
+	Risky          []string     `json:"risky_files,omitempty"` // uploaded, but may hold private data
 	Symlinks       []string     `json:"skipped_links,omitempty"`
 	MissingEnv     bool         `json:"missing_env,omitempty"`
 	SettingsFile   string       `json:"settings_file,omitempty"`
@@ -343,6 +344,7 @@ func (s *Session) newPlan(dir string, local *project.Result, state *State) *Plan
 		LocalAfter:     own.AfterDeployLocal,
 		HealthCheck:    s.Target.HealthCheck,
 		Secrets:        local.Secrets,
+		Risky:          project.Risky(local.Files),
 		Symlinks:       local.Symlinks,
 		Approval:       s.Target.NeedsTypedApproval(),
 		manifest:       local.Files,

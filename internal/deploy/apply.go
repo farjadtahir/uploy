@@ -103,8 +103,11 @@ func (s *Session) unlock(ctx context.Context) error {
 // FailedError describes a deploy that stopped, and whether the site changed.
 type FailedError struct {
 	Stage   string
-	Live    bool // the new release is already live
-	Partial bool // some files changed and others did not
+	Live    bool     // the new release is already live
+	Partial bool     // some files changed and others did not
+	Undone  bool     // servers had switched, and all of them were switched back
+	Unknown bool     // the server could not be asked which release is live
+	Still   []string // of several servers, those left on the new release
 	Err     error
 }
 
@@ -119,6 +122,7 @@ type releaseRun struct {
 	rep           Reporter
 	id            string
 	created, live bool
+	unknown       bool   // the switch failed and the server could not be asked
 	where         string // " on host" when there are several servers
 }
 
@@ -194,24 +198,58 @@ func (r *releaseRun) switchOver(ctx context.Context) error {
 		return "", r.s.activate(ctx, r.p, r.id)
 	})
 	r.live = err == nil
+	if err == nil {
+		return nil
+	}
+	// The command can fail, or the connection drop, after the link has moved,
+	// so ask the server what it is serving.
+	c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	live, asked := r.s.serves(c, r.id)
+	r.live, r.unknown = live, asked != nil
+	var failed *FailedError
+	if errors.As(err, &failed) {
+		failed.Live, failed.Unknown = r.live, r.unknown
+	}
 	return err
+}
+
+// serves reports whether the live link points at this release.
+func (s *Session) serves(ctx context.Context, id string) (bool, error) {
+	out, err := s.Server.Run(ctx, "readlink "+s.at("current")+" || true", nil)
+	return strings.TrimSpace(out) == "releases/"+id, err
+}
+
+// pointAt moves the live link back to an earlier release. A history line that
+// cannot be written afterwards is only a warning: the site has moved.
+func (s *Session) pointAt(ctx context.Context, id string) error {
+	_, err := s.Server.Run(ctx, "set -e\ntest -d "+s.at("releases", id)+"\n"+s.switchScript(id)+s.history("rollback", id), nil)
+	if err == nil {
+		return nil
+	}
+	c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if live, asked := s.serves(c, id); asked != nil || !live {
+		return err
+	}
+	s.warnf("The live release changed, but it could not be written to the deploy history.", err)
+	return nil
 }
 
 // switchBack undoes a switch when another server could not make its own.
 func (r *releaseRun) switchBack(ctx context.Context) {
-	if !r.live || r.p.Previous == "" {
+	if !(r.live || r.unknown) || r.p.Previous == "" {
 		return
 	}
 	s := r.s
 	err := r.step("Switching back to "+r.p.Previous, "switching back", func() (string, error) {
-		_, err := s.Server.Run(ctx, "set -e\n"+s.switchScript(r.p.Previous)+s.history("rollback", r.p.Previous), nil)
-		return "", err
+		return "", s.pointAt(ctx, r.p.Previous)
 	})
 	if err != nil {
 		s.warnf("This server is still on the new release. Roll it back by hand.", err)
 		return
 	}
-	r.live = false
+	r.live, r.unknown = false, false
 	for _, c := range s.refreshCommands() {
 		if _, err := s.Server.Run(ctx, "cd "+s.at("current")+" || exit 1\n"+c.shell(), nil); err != nil {
 			s.warn(c, err)
@@ -284,10 +322,16 @@ func (s *Session) Apply(ctx context.Context, p *Plan, rep Reporter) (release str
 	}
 	for i, r := range runs {
 		if err := r.switchOver(ctx); err != nil {
-			c, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
-			for _, done := range runs[:i] {
-				done.switchBack(c)
+			// Several servers stay together, including the one that failed
+			// if its link had already moved.
+			if len(runs) > 1 {
+				c, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+				defer cancel()
+				moved := i > 0 || r.live || r.unknown
+				for _, done := range runs[:i+1] {
+					done.switchBack(c)
+				}
+				describe(err, runs[:i+1], moved)
 			}
 			return "", fail(err)
 		}
@@ -309,11 +353,28 @@ func (s *Session) Apply(ctx context.Context, p *Plan, rep Reporter) (release str
 	return id, nil
 }
 
+// describe records where the servers were left after a failed switch.
+func describe(err error, runs []*releaseRun, moved bool) {
+	var failed *FailedError
+	if !errors.As(err, &failed) {
+		return
+	}
+	failed.Live, failed.Unknown, failed.Still = false, false, nil
+	for _, r := range runs {
+		if r.live {
+			failed.Live = true
+			failed.Still = append(failed.Still, r.s.Target.Address())
+		}
+		failed.Unknown = failed.Unknown || r.unknown
+	}
+	failed.Undone = moved && !failed.Live && !failed.Unknown
+}
+
 // discardScript removes a failed release. It never removes the live one, even
 // if the connection dropped right after the switch.
 func (s *Session) discardScript(id string) string {
 	return "[ \"$(readlink " + s.at("current") + ")\" = " + remote.Quote("releases/"+id) + " ] && exit 0\n" +
-		"rm -rf " + s.at("releases", id) + " " + s.at(".uploy", "manifests", id+".json")
+		"rm -rf " + s.at("releases", id) + " " + s.at(".uploy", "manifests", id+".json") + " " + s.at(".uploy", "manifests", id+".meta")
 }
 
 func (s *Session) prepare(ctx context.Context, p *Plan, id string) error {
@@ -516,8 +577,11 @@ func (s *Session) activate(ctx context.Context, p *Plan, id string) error {
 		return err
 	}
 	file := func(ext string) string { return s.at(".uploy", "manifests", id+ext) }
-	script := "set -e\ncat > " + file(".json") + "\n" + s.switchScript(id) +
-		"printf '%s\\n' " + remote.Quote(string(meta)) + " > " + file(".meta") + "\n" + s.history("deploy", id)
+	// Both records come before the switch, so that a release which is live can
+	// always be listed and rolled back.
+	script := "set -e\ncat > " + file(".json") + "\n" +
+		"printf '%s\\n' " + remote.Quote(string(meta)) + " > " + file(".meta") + "\n" +
+		s.switchScript(id) + s.history("deploy", id)
 	_, err = s.Server.Run(ctx, script, strings.NewReader(string(manifest)))
 	return err
 }
@@ -530,8 +594,7 @@ func (s *Session) rollback(ctx context.Context, id string) error {
 	if !idPattern.MatchString(id) {
 		return fmt.Errorf("%q is not a release name", id)
 	}
-	script := "set -e\ntest -d " + s.at("releases", id) + "\n" + s.switchScript(id) + s.history("rollback", id)
-	if _, err := s.Server.Run(ctx, script, nil); err != nil {
+	if err := s.pointAt(ctx, id); err != nil {
 		return err
 	}
 	for _, c := range append(s.refreshCommands(), hooks(s.Hooks().AfterRollback)...) {

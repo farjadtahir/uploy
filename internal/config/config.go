@@ -193,6 +193,10 @@ func ValidHost(s string) error {
 	if !hostPattern.MatchString(s) {
 		return errors.New("enter a host name, IP address or SSH alias")
 	}
+	// One colon, or one after a bracket, is a port. IPv6 addresses have more.
+	if strings.Count(s, ":") == 1 || strings.Contains(s, "]:") {
+		return errors.New("leave the port out of the host: use port, or set it for that host in ~/.ssh/config")
+	}
 	return nil
 }
 
@@ -423,6 +427,9 @@ func (c *Config) Resolve(name string) (*Target, error) {
 		seen := map[string]bool{}
 		for _, entry := range t.Hosts {
 			user, host := SplitHost(entry, t.User)
+			if err := ValidHost(host); err != nil && hostPattern.MatchString(host) {
+				return nil, fmt.Errorf("target %s, hosts: %q: %w", name, entry, err)
+			}
 			if ValidHost(host) != nil || ValidUser(user) != nil {
 				return nil, fmt.Errorf("target %s, hosts: %q is not a host or user@host", name, entry)
 			}
