@@ -14,7 +14,7 @@
   <a href="#supported-projects">Projects</a> ·
   <a href="#connection-methods">Connections</a> ·
   <a href="#commands">Commands</a> ·
-  <a href="#pipelines-and-dashboard">CI and dashboard</a> ·
+  <a href="#deploy-with-github-actions">GitHub Actions</a> ·
   <a href="#configuration">Configuration</a> ·
   <a href="#ai-assistants">AI assistants</a>
 </p>
@@ -35,6 +35,7 @@ UpLoy is an open source deployment tool for web projects. It shows you exactly w
 | **Secrets stay home** | `.env` files, keys and certificates are never uploaded. |
 | **Protected targets** | Require a typed confirmation for production. |
 | **AI ready** | Assistants can plan and request a deploy. You approve it. |
+| **GitHub Actions and GitLab** | One command writes the pipeline for a target. |
 
 ## See it in action
 
@@ -199,15 +200,35 @@ uploy deploy staging --plan <id> --yes
 uploy deploy production --confirm production --rollback-on-failure
 ```
 
-## Pipelines and dashboard
+## Deploy with GitHub Actions
+
+UpLoy writes the workflow for you. Run this in your project:
 
 ```sh
-uploy ci github staging    # writes a GitHub Actions pipeline
+uploy ci github staging             # creates .github/workflows/deploy-staging.yml
+uploy ci github staging --dry-run   # shows it without creating the file
+```
+
+1. Add what the command lists under **Settings > Secrets and variables > Actions** in your repository. For SSH that is:
+
+   | Secret | What it holds |
+   |---|---|
+   | `SSH_PRIVATE_KEY` | A key made only for deploys, without a passphrase |
+   | `SSH_KNOWN_HOSTS` | The output of `ssh-keyscan your.server` (add `-p` for another port), after you check it |
+
+2. Commit `uploy.yaml` and the new workflow, then push.
+3. Open the **Actions** tab, choose **Deploy staging** and select **Run workflow**.
+
+The workflow downloads a fixed UpLoy release, verifies its checksum, deploys, and rolls back if the health check fails. It runs only when you start it. To deploy on every push, add the `push` trigger shown in the file. To have a person approve each run, add required reviewers to the GitHub environment named after the target, where your plan allows it.
+
+For FTP, FTPS and cPanel targets, and for `${NAMES}` used in `uploy.yaml`, see [Deploy from CI](docs/ci.md).
+
+## GitLab and dashboard
+
+```sh
 uploy ci gitlab staging    # writes a GitLab pipeline
 uploy ui                   # opens a view only dashboard on your computer
 ```
-
-See [Deploy from CI](docs/ci.md).
 
 ## AI assistants
 
