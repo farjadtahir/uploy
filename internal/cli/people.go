@@ -76,21 +76,41 @@ func (a *app) trustCmd() error {
 	return nil
 }
 
+var hookTitles = map[string]string{
+	"build":              "Commands on your computer",
+	"before_deploy":      "Your commands on the server, before anything changes",
+	"before_activate":    "Your commands on the server, before the switch",
+	"after_activate":     "Your commands on the server, after the switch",
+	"deploy_failed":      "Your commands on the server, if a deploy fails",
+	"after_rollback":     "Your commands on the server, after a rollback",
+	"after_deploy_local": "Commands on your computer, after a deploy",
+}
+
+func (a *app) showList(title string, list []string) {
+	if len(list) == 0 {
+		return
+	}
+	a.ui.Section(title)
+	for _, h := range list {
+		a.ui.Println("    " + ui.Clean(h))
+	}
+	a.ui.Println()
+}
+
+// showCommands lists every command in the config, so that trusting the file
+// means having seen them all.
 func (a *app) showCommands(c *config.Config) {
-	u := a.ui
-	for _, g := range []struct {
-		title string
-		list  []string
-	}{{"Commands on your computer", c.Hooks.Build}, {"Your commands on the server, before the switch", c.Hooks.BeforeActivate},
-		{"Your commands on the server, after the switch", c.Hooks.AfterActivate}} {
-		if len(g.list) == 0 {
-			continue
+	for _, hook := range config.HookNames {
+		a.showList(hookTitles[hook], *c.Hooks.List(hook))
+	}
+	for _, name := range c.TargetNames() {
+		t := c.Targets[name]
+		for _, hook := range config.HookNames {
+			a.showList(hookTitles[hook]+" ("+name+" only)", t.Hooks[hook])
 		}
-		u.Section(g.title)
-		for _, h := range g.list {
-			u.Println("    " + ui.Clean(h))
+		if t.Reload != "" {
+			a.showList("Reload command ("+name+")", []string{t.Reload})
 		}
-		u.Println()
 	}
 }
 
@@ -146,7 +166,7 @@ func (a *app) approveCmd() error {
 	var approved string
 	switch r.Kind {
 	case "deploy":
-		if len(c.Hooks.Build) > 0 {
+		if len(s.Hooks().Build) > 0 {
 			a.showCommands(c)
 			ok, err := u.Confirm("Run the build commands on this computer to prepare the plan?", false)
 			if err != nil {
@@ -180,6 +200,7 @@ func (a *app) approveCmd() error {
 		u.Println()
 		u.Warn("Only code is restored. Database changes and shared files stay as they are.")
 		u.Println()
+		a.showList(hookTitles["after_rollback"], s.Hooks().AfterRollback)
 		approved = requestKey("rollback", s.Name, st.Current, target.ID)
 	default:
 		return fail("", "that request is not understood")

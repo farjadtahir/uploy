@@ -48,6 +48,10 @@ type Plan struct {
 	Files          int          `json:"files"`
 	BeforeActivate []Command    `json:"before_activate"`
 	AfterActivate  []Command    `json:"after_activate"`
+	BeforeDeploy   []Command    `json:"before_deploy,omitempty"` // in the live release
+	DeployFailed   []Command    `json:"if_deploy_fails,omitempty"`
+	AfterRollback  []Command    `json:"if_rolled_back,omitempty"`
+	LocalAfter     []string     `json:"on_your_computer_after,omitempty"`
 	HealthCheck    string       `json:"health_check,omitempty"`
 	Secrets        []string     `json:"kept_local,omitempty"`
 	Symlinks       []string     `json:"skipped_links,omitempty"`
@@ -154,6 +158,9 @@ var backupScript string
 
 const restartWorkers = "php artisan queue:restart"
 
+// Hooks returns the hooks that apply to this target.
+func (s *Session) Hooks() config.Hooks { return s.Config.HooksFor(s.Target) }
+
 // refreshCommands make the server notice that the live release changed. They
 // run after a deploy and after a rollback.
 func (s *Session) refreshCommands() []Command {
@@ -258,12 +265,16 @@ func Scan(c *config.Config, dir string) (*project.Result, error) {
 // NewPlan compares the local project with the server.
 func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan {
 	c := s.Effective()
+	own := s.Hooks()
 	p := &Plan{
 		Target: s.Name, Server: s.Target.Address(), Path: s.Target.Path, Previous: state.Current,
 		Changes:        project.Compare(project.WithoutDatabases(s.Config.Recipe, state.Manifest), local.Files),
 		Files:          len(local.Files),
-		BeforeActivate: s.withBackup(append(append([]Command{}, recipeCommands(c, dir)...), hooks(s.Config.Hooks.BeforeActivate)...)),
-		AfterActivate:  append(append([]Command{}, s.refreshCommands()...), hooks(s.Config.Hooks.AfterActivate)...),
+		BeforeActivate: s.withBackup(append(append([]Command{}, recipeCommands(c, dir)...), hooks(own.BeforeActivate)...)),
+		AfterActivate:  append(append([]Command{}, s.refreshCommands()...), hooks(own.AfterActivate)...),
+		DeployFailed:   hooks(own.DeployFailed),
+		AfterRollback:  hooks(own.AfterRollback),
+		LocalAfter:     own.AfterDeployLocal,
 		HealthCheck:    s.Target.HealthCheck,
 		Secrets:        local.Secrets,
 		Symlinks:       local.Symlinks,
@@ -275,6 +286,10 @@ func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan
 		dir:            local.Root,
 	}
 	p.Partial = state.Partial
+	// There is no live release to run these in before the first deploy.
+	if p.Previous != "" {
+		p.BeforeDeploy = hooks(own.BeforeDeploy)
+	}
 	// Send doubtful files again, whatever the old list says.
 	for _, f := range state.Dirty {
 		if _, ok := local.Files[f]; ok && !slices.Contains(p.Changes.Changed, f) {
@@ -296,7 +311,8 @@ func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan
 	}
 	// The ID covers everything an approval is meant to cover.
 	blob, _ := json.Marshal([]any{p.Target, p.Server, s.Target.Port, p.Method, s.Target.StatePath, p.Path, p.Previous, p.Commit,
-		p.manifest, p.shared, p.BeforeActivate, p.AfterActivate, p.HealthCheck})
+		p.manifest, p.shared, p.BeforeActivate, p.AfterActivate, p.HealthCheck,
+		p.BeforeDeploy, p.DeployFailed, p.AfterRollback, p.LocalAfter})
 	sum := sha256.Sum256(blob)
 	p.ID = hex.EncodeToString(sum[:6])
 	return p

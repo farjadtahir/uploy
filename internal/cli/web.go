@@ -161,7 +161,7 @@ func (d *dashboard) project(string) (any, error) {
 			"path": t.Path, "protected": t.NeedsTypedApproval()})
 	}
 	return map[string]any{"project": c.Project, "recipe": c.Recipe, "version": Version,
-		"builds": len(c.Hooks.Build) > 0, "targets": targets}, nil
+		"builds": slices.ContainsFunc(c.TargetNames(), func(n string) bool { return len(c.HooksFor(c.Targets[n]).Build) > 0 }), "targets": targets}, nil
 }
 
 // open reads the config again each time, so the page follows edits.

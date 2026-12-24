@@ -1,6 +1,12 @@
 # Changes
 
-## 0.6.0 (not released)
+## 0.7.0 (not released)
+
+* New hooks: `before_deploy`, `deploy_failed`, `after_rollback` and `after_deploy_local`.
+* A target can replace or turn off shared hooks with its own `hooks`.
+* Fixed: `uploy trust` did not list a target's `reload` command.
+
+## 0.6.0
 
 * Laravel queue workers and Horizon are restarted after a deploy or rollback.
 * `reload` runs a command of your choice on a target after the live release changes.

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 	"slices"
@@ -22,20 +23,13 @@ func (a *app) makePlan(c *config.Config, s *deploy.Session) (*deploy.Plan, error
 	}
 	dir := a.projectDir()
 	if !a.o.noBuild {
-		for _, h := range c.Hooks.Build {
+		for _, h := range s.Hooks().Build {
 			step := u.Step("Building " + u.Dim(ui.Clean(h)))
-			shell, flag := "sh", "-c"
-			if runtime.GOOS == "windows" {
-				shell, flag = "cmd", "/c"
-			}
-			cmd := exec.CommandContext(a.ctx, shell, flag, h)
-			cmd.Dir = dir
-			out, err := cmd.CombinedOutput()
+			out, err := a.local(dir, h)
 			if err != nil {
 				step.Fail()
-				lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 				return nil, fail("Nothing was sent to the server. Fix the build and try again.",
-					"the build command %q failed\n%s", h, strings.Join(lines[max(0, len(lines)-12):], "\n"))
+					"the build command %q failed\n%s", h, tail(out))
 			}
 			step.Done("")
 		}
@@ -68,6 +62,39 @@ func (a *app) makePlan(c *config.Config, s *deploy.Session) (*deploy.Plan, error
 	}
 	step.Done(detail)
 	return s.NewPlan(dir, local, state), nil
+}
+
+// local runs one of your commands on this computer.
+func (a *app) local(dir, command string, env ...string) ([]byte, error) {
+	shell, flag := "sh", "-c"
+	if runtime.GOOS == "windows" {
+		shell, flag = "cmd", "/c"
+	}
+	cmd := exec.CommandContext(a.ctx, shell, flag, command)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	return cmd.CombinedOutput()
+}
+
+// tail keeps the end of a command's output, where the reason usually is.
+func tail(out []byte) string {
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	return strings.Join(lines[max(0, len(lines)-12):], "\n")
+}
+
+// afterLocal runs the commands for this computer once a deploy has succeeded.
+// A failure is a warning, because the site is already live.
+func (a *app) afterLocal(s *deploy.Session, p *deploy.Plan, release string) {
+	for _, h := range p.LocalAfter {
+		step := a.ui.Step("Running here " + a.ui.Dim(ui.Clean(h)))
+		out, err := a.local(a.projectDir(), h, "UPLOY_PROJECT="+s.Config.Project, "UPLOY_TARGET="+s.Name, "UPLOY_RELEASE="+release)
+		if err != nil {
+			step.Fail()
+			s.Warnings = append(s.Warnings, "Deployed, but this command on your computer failed: "+h+"\n"+tail(out))
+			continue
+		}
+		step.Done("")
+	}
 }
 
 const shortList = 8
@@ -109,7 +136,10 @@ func (a *app) showPlan(p *deploy.Plan) {
 	for _, g := range []struct {
 		title string
 		list  []deploy.Command
-	}{{"On the server, before the switch", p.BeforeActivate}, {"On the server, after the switch", p.AfterActivate}} {
+	}{{"On the server, in the live release, before anything changes", p.BeforeDeploy},
+		{"On the server, before the switch", p.BeforeActivate}, {"On the server, after the switch", p.AfterActivate},
+		{"Only if the deploy fails", p.DeployFailed}, {"Only if it is rolled back", p.AfterRollback},
+		{"On this computer, after success", local(p.LocalAfter)}} {
 		if len(g.list) == 0 {
 			continue
 		}
@@ -179,6 +209,14 @@ func (a *app) showPlan(p *deploy.Plan) {
 		u.Warn(ui.Clean(why) + ". A deploy will be refused.")
 	}
 	u.Println()
+}
+
+func local(list []string) []deploy.Command {
+	var out []deploy.Command
+	for _, h := range list {
+		out = append(out, deploy.Command{Run: h, Source: "hook"})
+	}
+	return out
 }
 
 func commandsOf(p *deploy.Plan) []string {
@@ -335,6 +373,8 @@ func (a *app) deployCmd() error {
 		step.Done(status)
 		healthy = status
 	}
+	a.afterLocal(s, p, release)
+	a.showWarnings(s)
 	took := time.Since(start).Round(100 * time.Millisecond)
 	if a.o.json {
 		return a.emit(map[string]any{"deployed": true, "target": s.Name, "release": release, "previous": p.Previous,
@@ -423,6 +463,7 @@ func (a *app) rollbackCmd() error {
 	u.Println()
 	u.Warn("Only code is restored. Database changes and shared files stay as they are.")
 	u.Println()
+	a.showList("Your commands on the server, after the rollback", s.Hooks().AfterRollback)
 	if a.o.dryRun {
 		u.Hint("Dry run: nothing was changed.")
 		u.Println()

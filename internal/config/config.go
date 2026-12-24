@@ -34,11 +34,57 @@ type Config struct {
 	comments yaml.CommentMap
 }
 
-// Hooks are shell commands. Build runs on this computer, the others on the server.
+// Hooks are your own shell commands. Build and AfterDeployLocal run on this
+// computer, the others on the server.
 type Hooks struct {
-	Build          []string `yaml:"build,omitempty"`
-	BeforeActivate []string `yaml:"before_activate,omitempty"`
-	AfterActivate  []string `yaml:"after_activate,omitempty"`
+	Build            []string `yaml:"build,omitempty"`
+	BeforeDeploy     []string `yaml:"before_deploy,omitempty"`
+	BeforeActivate   []string `yaml:"before_activate,omitempty"`
+	AfterActivate    []string `yaml:"after_activate,omitempty"`
+	DeployFailed     []string `yaml:"deploy_failed,omitempty"`
+	AfterRollback    []string `yaml:"after_rollback,omitempty"`
+	AfterDeployLocal []string `yaml:"after_deploy_local,omitempty"`
+}
+
+// HookNames lists the hooks in the order they run.
+var HookNames = []string{"build", "before_deploy", "before_activate", "after_activate", "deploy_failed", "after_rollback", "after_deploy_local"}
+
+// List returns the commands of one hook, so that they can be read or replaced.
+func (h *Hooks) List(name string) *[]string {
+	switch name {
+	case "build":
+		return &h.Build
+	case "before_deploy":
+		return &h.BeforeDeploy
+	case "before_activate":
+		return &h.BeforeActivate
+	case "after_activate":
+		return &h.AfterActivate
+	case "deploy_failed":
+		return &h.DeployFailed
+	case "after_rollback":
+		return &h.AfterRollback
+	case "after_deploy_local":
+		return &h.AfterDeployLocal
+	}
+	return nil
+}
+
+// OnServer reports whether any hook needs a shell on the server.
+func (h Hooks) OnServer() bool {
+	return len(h.BeforeDeploy)+len(h.BeforeActivate)+len(h.AfterActivate)+len(h.DeployFailed)+len(h.AfterRollback) > 0
+}
+
+// HooksFor returns the hooks of one target. A hook named on the target replaces
+// the shared one, and an empty list turns it off.
+func (c *Config) HooksFor(t *Target) Hooks {
+	out := c.Hooks
+	for name, list := range t.Hooks {
+		if p := out.List(name); p != nil {
+			*p = list
+		}
+	}
+	return out
 }
 
 // Target is one place to deploy to.
@@ -56,8 +102,10 @@ type Target struct {
 	PasswordFile string `yaml:"password_file,omitempty"`   // ftp and ftps
 	AllowPlain   bool   `yaml:"allow_plaintext,omitempty"` // required for ftp
 	Reload       string `yaml:"reload,omitempty"`          // run after the live release changes
-	Branch       string `yaml:"branch,omitempty"`          // deploy only from this branch
-	RequireClean bool   `yaml:"require_clean,omitempty"`   // refuse uncommitted changes
+	// Hooks replaces shared hooks, by name, for this target only.
+	Hooks        map[string][]string `yaml:"hooks,omitempty"`
+	Branch       string              `yaml:"branch,omitempty"`        // deploy only from this branch
+	RequireClean bool                `yaml:"require_clean,omitempty"` // refuse uncommitted changes
 }
 
 // FilesOnly reports whether the host can move files but not run commands.
@@ -228,7 +276,12 @@ func (c *Config) Validate() error {
 		default:
 			return fmt.Errorf("target %s: method must be ssh, sftp, ftps or ftp", name)
 		}
-		if t.FilesOnly() && len(c.Hooks.BeforeActivate)+len(c.Hooks.AfterActivate) > 0 {
+		for hook := range t.Hooks {
+			if (&Hooks{}).List(hook) == nil {
+				return fmt.Errorf("target %s: there is no hook called %q; the hooks are %s", name, hook, strings.Join(HookNames, ", "))
+			}
+		}
+		if t.FilesOnly() && c.HooksFor(t).OnServer() {
 			return fmt.Errorf("target %s uses %s, which cannot run the server hooks in this file", name, t.Method)
 		}
 		if t.FilesOnly() && (c.Backup || t.Reload != "") {

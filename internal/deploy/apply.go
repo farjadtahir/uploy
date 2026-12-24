@@ -139,6 +139,34 @@ func (s *Session) Apply(ctx context.Context, p *Plan, rep Reporter) (release str
 		}
 	}()
 
+	// Runs after a failure, so that whatever before_deploy did can be undone.
+	defer func() {
+		if err == nil || (p.Previous == "" && !live) {
+			return
+		}
+		c, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		for _, h := range p.DeployFailed {
+			rep.Begin("Running " + h.Run)
+			if _, failed := s.Server.Run(c, "cd "+s.at("current")+" || exit 1\n"+h.shell(), nil); failed != nil {
+				rep.Fail()
+				s.warnf("The deploy failed, and so did this deploy_failed command. Check the site: "+h.Run, failed)
+				continue
+			}
+			rep.End("")
+		}
+	}()
+
+	for _, h := range p.BeforeDeploy {
+		err = step("Running "+h.Run, h.Run, func() (string, error) {
+			_, err := s.Server.Run(ctx, "cd "+s.at("current")+" || exit 1\n"+h.shell(), nil)
+			return "", err
+		})
+		if err != nil {
+			return "", err
+		}
+	}
+
 	err = step("Preparing release "+id, "preparing the release", func() (string, error) {
 		if _, err := s.Server.Run(ctx, "mkdir "+dir, nil); err != nil {
 			return "", err
@@ -422,7 +450,7 @@ func (s *Session) Rollback(ctx context.Context, id string) error {
 	if _, err := s.Server.Run(ctx, script, nil); err != nil {
 		return err
 	}
-	for _, c := range s.refreshCommands() {
+	for _, c := range append(s.refreshCommands(), hooks(s.Hooks().AfterRollback)...) {
 		if _, err := s.Server.Run(ctx, "cd "+s.at("current")+" || exit 1\n"+c.shell(), nil); err != nil {
 			s.warn(c, err)
 		}
@@ -431,7 +459,11 @@ func (s *Session) Rollback(ctx context.Context, id string) error {
 }
 
 func (s *Session) warn(c Command, err error) {
-	s.Warnings = append(s.Warnings, "The live release changed, but this step failed: "+c.Run+"\n"+err.Error())
+	s.warnf("The live release changed, but this step failed: "+c.Run, err)
+}
+
+func (s *Session) warnf(what string, err error) {
+	s.Warnings = append(s.Warnings, what+"\n"+err.Error())
 }
 
 // Prune keeps the newest releases, plus the live one and the one before it.

@@ -13,7 +13,7 @@ import (
 )
 
 // latestRelease is what a development build writes into a pipeline.
-const latestRelease = "0.6.0"
+const latestRelease = "0.7.0"
 
 var (
 	releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
@@ -55,7 +55,7 @@ func newPipeline(c *config.Config, dir, name, version string) (*pipeline, error)
 		}
 	}
 	sort.Strings(p.variables)
-	builds := strings.Join(c.Hooks.Build, "\n")
+	builds := strings.Join(c.HooksFor(t).Build, "\n")
 	p.pnpm = strings.Contains(builds, "pnpm")
 	p.node = p.pnpm || strings.Contains(builds, "npm") || strings.Contains(builds, "yarn")
 	// Without a shell on the server, dependencies are installed here and uploaded.

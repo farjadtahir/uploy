@@ -270,8 +270,20 @@ func summary(p *deploy.Plan, c *config.Config) map[string]any {
 		"upload_bytes": p.UploadBytes, "server_commands_before_switch": p.BeforeActivate, "server_commands_after_switch": p.AfterActivate, "blocked": p.Blocked,
 		"kept_local": cut(p.Secrets), "environment_file_missing": p.MissingEnv, "unfinished_earlier_deploy": p.Partial,
 	}
-	if len(c.Hooks.Build) > 0 {
-		out["build_commands"] = c.Hooks.Build
+	if len(p.BeforeDeploy) > 0 {
+		out["server_commands_before_deploy"] = p.BeforeDeploy
+	}
+	if len(p.DeployFailed) > 0 {
+		out["server_commands_if_deploy_fails"] = p.DeployFailed
+	}
+	if len(p.AfterRollback) > 0 {
+		out["server_commands_if_rolled_back"] = p.AfterRollback
+	}
+	if len(p.LocalAfter) > 0 {
+		out["local_commands_after_success"] = p.LocalAfter
+	}
+	if build := c.HooksFor(c.Targets[p.Target]).Build; len(build) > 0 {
+		out["build_commands"] = build
 		out["note"] = "Build commands were not run. A person runs them when approving, so the files may differ."
 	}
 	return out
@@ -379,6 +391,10 @@ func (a *app) toolDeploy(args map[string]string) (any, error) {
 		}
 		out["health"] = status
 	}
+	a.afterLocal(s, p, release)
+	if len(s.Warnings) > 0 {
+		out["warnings"] = s.Warnings
+	}
 	return out, nil
 }
 
@@ -420,7 +436,7 @@ func (a *app) toolRollback(args map[string]string) (any, error) {
 			return nil, err
 		}
 		return a.askApproval(guard.Request{ID: requestKey("rollback", s.Name, st.Current, target.ID), Kind: "rollback", Target: s.Name, To: target.ID},
-			map[string]any{"live": st.Current, "go_back_to": target})
+			map[string]any{"live": st.Current, "go_back_to": target, "server_commands_after": s.Hooks().AfterRollback})
 	}
 	approval, ok := guard.Take(a.o.config, id)
 	if !ok || approval.Kind != "rollback" || approval.Target != s.Name {

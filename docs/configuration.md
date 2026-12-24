@@ -152,3 +152,50 @@ If you cannot change the web server, give the target a command to run:
 ```
 
 The deploy user must be allowed to run it without a password.
+
+## Hooks
+
+Your own commands, run at fixed points of a deploy.
+
+| Hook | Where | When |
+|---|---|---|
+| `build` | Your computer | Before files are compared, also during `uploy plan` |
+| `before_deploy` | Server, in the live release | Before anything on the server changes. Skipped on the first deploy |
+| `before_activate` | Server, in the new release | After the recipe's steps, before the switch |
+| `after_activate` | Server, in the live release | After the switch |
+| `deploy_failed` | Server, in the live release | When a deploy stops with an error |
+| `after_rollback` | Server, in the live release | After a rollback, including an automatic one |
+| `after_deploy_local` | Your computer | After a successful deploy and health check |
+
+Maintenance mode during a Laravel deploy:
+
+```yaml
+hooks:
+  before_deploy: ["php artisan down"]
+  after_activate: ["php artisan up"]
+  deploy_failed: ["php artisan up"]   # so a failure does not leave the site down
+```
+
+If the connection is lost, `deploy_failed` may not be able to run, and UpLoy warns you to check the site.
+
+`after_deploy_local` receives `UPLOY_PROJECT`, `UPLOY_TARGET` and `UPLOY_RELEASE`. Use `$UPLOY_TARGET` on macOS and Linux, or `%UPLOY_TARGET%` on Windows. If it fails you get a warning, because the site is already live.
+
+### Different hooks per target
+
+A hook named on a target replaces the shared one. The others are inherited. An empty list turns a hook off.
+
+```yaml
+hooks:
+  before_deploy: ["php artisan down"]
+  after_activate: ["php artisan up"]
+  deploy_failed: ["php artisan up"]
+targets:
+  staging:
+    host: staging.example.com
+    path: /var/www/app
+    hooks:
+      before_deploy: []               # no maintenance mode on staging
+      after_activate: ["php artisan db:seed --force"]
+```
+
+Server hooks need SSH. For an SFTP or FTP target, turn shared server hooks off with empty lists.
