@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UpLoy dashboard</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header>
+    <span class="logo">▲</span>
+    <strong>UpLoy</strong>
+    <span id="project"></span>
+    <span class="chip" id="recipe" hidden></span>
+    <span class="chip quiet">View only</span>
+  </header>
+  <p class="error" id="error" hidden></p>
+  <main id="main" hidden>
+    <nav aria-label="Targets"><h2>Targets</h2><div id="targets"></div></nav>
+    <div class="content">
+      <section id="empty" class="card" hidden>No targets yet. Add one with <code>uploy target add</code>.</section>
+      <section class="card" id="details" hidden>
+        <h1 id="name"></h1>
+        <dl id="facts"></dl>
+        <h3>Run in your terminal</h3>
+        <div id="commands"></div>
+      </section>
+      <section class="card" id="planCard" hidden>
+        <div class="title"><h2>Plan</h2><button id="compare" type="button">Compare with server</button></div>
+        <p class="note" id="planNote"></p>
+        <div id="plan"></div>
+      </section>
+      <section class="card" id="releaseCard" hidden>
+        <div class="title"><h2>Releases</h2><button id="reload" type="button">Refresh</button></div>
+        <div id="releases"></div>
+      </section>
+      <section class="card">
+        <h2>Activity on this computer</h2>
+        <div id="log"></div>
+      </section>
+    </div>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

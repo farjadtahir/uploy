@@ -17,6 +17,7 @@ UpLoy is in early development. Fixes are made in the latest version only.
 * Verifies certificates for FTPS and refuses plain FTP unless you allow it.
 * Does not upload `.env`, private keys, certificates or `auth.json`.
 * Requires approval from a person for every deploy or rollback asked through MCP.
+* The dashboard listens on your computer only, needs a new key each time it starts and cannot change a server.
 
 ## Limits
 

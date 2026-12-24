@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="UpLoy: plan, approve and deploy Laravel, WordPress, PHP and static sites" width="100%">
+  <img src="docs/banner.svg" alt="UpLoy: plan, approve and deploy Laravel, Symfony, CodeIgniter, WordPress, PHP and static sites" width="100%">
 </p>
 
 <p align="center">
@@ -13,6 +13,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#supported-projects">Projects</a> ·
   <a href="#connection-methods">Connections</a> ·
+  <a href="#pipelines-and-dashboard">CI and dashboard</a> ·
   <a href="#configuration">Configuration</a> ·
   <a href="#ai-assistants">AI assistants</a>
 </p>
@@ -34,22 +35,23 @@ UpLoy is an open source deployment tool for web projects. It shows you exactly w
 
 ## Install
 
-Download the file for your computer from [Releases](https://github.com/farjadtahir/uploy/releases). The examples use version 0.4.2.
+Download the file for your computer from [Releases](https://github.com/farjadtahir/uploy/releases). The examples use version 0.5.0.
 
 | Your computer | Status | File |
 |---|---|---|
-| macOS, Apple silicon | Supported | `uploy_0.4.2_darwin_arm64.tar.gz` |
-| macOS, Intel | Supported | `uploy_0.4.2_darwin_amd64.tar.gz` |
-| Linux, x86 64 bit | Supported | `uploy_0.4.2_linux_amd64.tar.gz` |
-| Linux, ARM 64 bit | Supported | `uploy_0.4.2_linux_arm64.tar.gz` |
+| macOS, Apple silicon | Supported | `uploy_0.5.0_darwin_arm64.tar.gz` |
+| macOS, Intel | Supported | `uploy_0.5.0_darwin_amd64.tar.gz` |
+| Linux, x86 64 bit | Supported | `uploy_0.5.0_linux_amd64.tar.gz` |
+| Linux, ARM 64 bit | Supported | `uploy_0.5.0_linux_arm64.tar.gz` |
 | Windows with WSL | Not yet tested | Use a Linux file |
-| Windows native | Experimental, not yet tested | Build from source |
+| Windows, x86 64 bit | Experimental, not yet tested | `uploy_0.5.0_windows_amd64.tar.gz` |
+| Windows, ARM 64 bit | Experimental, not yet tested | `uploy_0.5.0_windows_arm64.tar.gz` |
 
 <details open>
 <summary><b>macOS</b></summary>
 
 ```sh
-tar -xzf uploy_0.4.2_darwin_arm64.tar.gz ./uploy
+tar -xzf uploy_0.5.0_darwin_arm64.tar.gz ./uploy
 sudo mv uploy /usr/local/bin/
 ```
 
@@ -61,7 +63,7 @@ The program is not signed. If macOS blocks it, run `xattr -d com.apple.quarantin
 <summary><b>Linux</b></summary>
 
 ```sh
-tar -xzf uploy_0.4.2_linux_amd64.tar.gz ./uploy
+tar -xzf uploy_0.5.0_linux_amd64.tar.gz ./uploy
 sudo mv uploy /usr/local/bin/
 ```
 
@@ -72,13 +74,13 @@ sudo mv uploy /usr/local/bin/
 
 **WSL (recommended).** Open your WSL terminal and follow the Linux steps. Keep your project and SSH key inside WSL.
 
-**Native.** With Go installed, build it in PowerShell:
+**Native.** In PowerShell, from your downloads folder:
 
 ```powershell
-go build -o uploy.exe ./cmd/uploy
+tar -xzf uploy_0.5.0_windows_amd64.tar.gz ./uploy.exe
 ```
 
-The native build compiles but has never been run. Expect numbered menus instead of arrow keys, and set `password_env` for FTP passwords.
+Move `uploy.exe` to a folder on your `PATH`. You also need the OpenSSH client for SSH and SFTP. The Windows program has been built but never run, so try it on a test server first. Keep shell scripts with Unix line endings.
 
 </details>
 
@@ -104,11 +106,14 @@ New here? Follow [Getting started](docs/getting-started.md).
 | Project | Recipe | What UpLoy does |
 |---|---|---|
 | **Laravel** | `laravel` | Keeps `storage`, `.env` and the SQLite database between releases. Over SSH also runs Composer, migrations and caching. |
+| **Symfony** | `symfony` | Keeps `.env` and logs. Over SSH also runs Composer and Doctrine migrations. |
+| **CodeIgniter 4** | `codeigniter` | Keeps `.env` and `writable`. Over SSH also runs Composer and migrations. |
 | **WordPress** | `wordpress` | Protects `wp-config.php` and uploads. The WordPress database is not deployed. |
 | **Core PHP** | `php` | Deploys your files. Over SSH runs Composer if there is a `composer.json`. |
 | **Static HTML** | `static` | Deploys your files as they are. |
+| **Vue and React** | `static` | Builds on your computer and uploads only the built folder. |
 
-**Other solutions** such as Symfony, CodeIgniter, or a Vue or React site can use the `php` or `static` recipe with your own [hooks](#configuration). These have no dedicated recipe and have not been tested.
+**Other solutions** can use the `php` or `static` recipe with your own [hooks](#configuration). See [Configuration](docs/configuration.md) for framework setup.
 
 ## Connection methods
 
@@ -132,7 +137,7 @@ For Laravel over SSH, create `<path>/shared/.env` before the first deploy and po
 
 ```yaml
 project: shop
-recipe: laravel            # laravel, wordpress, php or static
+recipe: laravel            # laravel, symfony, codeigniter, wordpress, php or static
 exclude: [tests, "*.log"]  # never uploaded
 keep_releases: 5
 hooks:
@@ -162,6 +167,16 @@ uploy deploy staging --plan <id> --yes
 uploy deploy production --confirm production --rollback-on-failure
 ```
 
+## Pipelines and dashboard
+
+```sh
+uploy ci github staging    # writes a GitHub Actions pipeline
+uploy ci gitlab staging    # writes a GitLab pipeline
+uploy ui                   # opens a view only dashboard on your computer
+```
+
+See [Deploy from CI](docs/ci.md).
+
 ## AI assistants
 
 UpLoy includes an MCP server, so Claude and other assistants can inspect, plan and request deploys. Every deploy or rollback needs your approval in your own terminal. See [AI assistants](docs/ai.md) for setup and limits.
@@ -178,7 +193,8 @@ UpLoy includes an MCP server, so Claude and other assistants can inspect, plan a
 ## Testing and limits
 
 * Tested on Linux against local SSH, SFTP, FTP and FTPS servers. Automated SFTP tests also run on macOS.
-* A real WordPress site has been deployed to local test servers, and a new Laravel app over SSH and SFTP.
+* A real WordPress site has been deployed to local test servers. New Laravel, Symfony, CodeIgniter and Vue apps have been deployed to local SSH servers, and Laravel over SFTP too.
+* The CI pipeline steps were run locally, not yet on GitHub or GitLab.
 * Not yet tested on a real shared host or a production site.
 * Rollback restores code only. It does not undo database changes.
 * Ctrl+C stops the deploy, but a command already running on the server may finish.
@@ -189,6 +205,7 @@ UpLoy includes an MCP server, so Claude and other assistants can inspect, plan a
 * [Getting started](docs/getting-started.md)
 * [Configuration, shared hosting and databases](docs/configuration.md)
 * [AI assistants](docs/ai.md)
+* [Deploy from CI](docs/ci.md)
 * [Changes](CHANGELOG.md)
 * [Contributing](CONTRIBUTING.md)
 * [Security](SECURITY.md)

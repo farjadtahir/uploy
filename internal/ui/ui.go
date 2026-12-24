@@ -28,6 +28,9 @@ type UI struct {
 // New builds a UI for the standard streams.
 func New(noColor bool) *UI {
 	tty := isTerminal(os.Stdout)
+	// An older console that cannot draw the sequences gets plain numbered output.
+	tty = tty && enableColour(os.Stdout)
+	_ = enableColour(os.Stderr)
 	color := tty && !noColor && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
 	return &UI{Out: os.Stdout, In: os.Stdin, Color: color, TTY: tty}
 }

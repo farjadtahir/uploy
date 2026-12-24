@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -48,6 +49,9 @@ func (s Server) Args() []string {
 
 // controlDir is a private folder for the shared connection socket.
 func controlDir() string {
+	if runtime.GOOS == "windows" {
+		return "" // OpenSSH for Windows cannot share a connection
+	}
 	dir := fmt.Sprintf("/tmp/uploy-ssh-%d", os.Getuid())
 	if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
 		return ""

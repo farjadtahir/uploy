@@ -23,6 +23,7 @@ type Config struct {
 	Project      string             `yaml:"project"`
 	Recipe       string             `yaml:"recipe"`
 	KeepReleases int                `yaml:"keep_releases,omitempty"`
+	Publish      string             `yaml:"publish,omitempty"` // upload only this folder
 	Exclude      []string           `yaml:"exclude,omitempty"`
 	Shared       []string           `yaml:"shared,omitempty"`
 	RecipeSteps  *bool              `yaml:"recipe_steps,omitempty"`
@@ -177,9 +178,17 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("project: %w", err)
 	}
 	switch c.Recipe {
-	case "laravel", "wordpress", "php", "static":
+	case "laravel", "symfony", "codeigniter", "wordpress", "php", "static":
 	default:
-		return fmt.Errorf("recipe must be laravel, wordpress, php or static, not %q", c.Recipe)
+		return fmt.Errorf("recipe must be laravel, symfony, codeigniter, wordpress, php or static, not %q", c.Recipe)
+	}
+	if p := c.Publish; p != "" {
+		if c.Recipe != "static" {
+			return errors.New("publish only works with the static recipe")
+		}
+		if strings.HasPrefix(p, "/") || path.Clean(p) != p || p == "." || p == ".." || strings.HasPrefix(p, "../") || strings.ContainsAny(p, "\\\n\r\x00") {
+			return fmt.Errorf("publish %q must be a folder inside the project, such as dist", p)
+		}
 	}
 	if c.KeepReleases < 0 || c.KeepReleases == 1 {
 		return errors.New("keep_releases must be at least 2 so that rollback works")

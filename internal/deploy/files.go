@@ -22,6 +22,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -611,7 +612,8 @@ func (s *Session) lookupPassword() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if info.Mode().Perm()&0o077 != 0 {
+		// Windows protects files with access lists that these bits do not show.
+		if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 			return "", fmt.Errorf("other users can read %s; run: chmod 600 %s", file, remote.Quote(file))
 		}
 		data, err := os.ReadFile(file)

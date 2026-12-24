@@ -52,6 +52,8 @@ func (a *app) initCmd() error {
 		if a.o.recipe == "" {
 			opts := []ui.Option{
 				{Value: "laravel", Label: "Laravel", Note: "composer, migrations, caches"},
+				{Value: "symfony", Label: "Symfony", Note: "composer, migrations, keeps logs"},
+				{Value: "codeigniter", Label: "CodeIgniter", Note: "composer, migrations, keeps writable"},
 				{Value: "wordpress", Label: "WordPress", Note: "keeps wp-config.php and uploads"},
 				{Value: "php", Label: "PHP", Note: "composer when composer.json exists"},
 				{Value: "static", Label: "Static", Note: "upload files only"},
@@ -68,8 +70,15 @@ func (a *app) initCmd() error {
 		}
 	}
 	c := &config.Config{Project: name, Recipe: recipe, Targets: map[string]*config.Target{}}
-	if recipe == "laravel" {
-		c.Shared = []string{"storage", ".env"}
+	if recipe != "wordpress" {
+		c.Shared = deploy.DefaultShared(recipe)
+	}
+	if recipe == "static" {
+		if folder, build := project.Frontend(dir); folder != "" {
+			c.Publish, c.Hooks.Build = folder, []string{build}
+			u.Info("Only the " + u.Bold(folder) + " folder will be uploaded, after: " + build)
+			u.Println()
+		}
 	}
 	if err := c.Validate(); err != nil {
 		return err
@@ -371,7 +380,8 @@ func splitUser(s string) (user, host string) {
 }
 
 func publicDir(c *config.Config) string {
-	if c.Recipe == "laravel" {
+	switch c.Recipe {
+	case "laravel", "symfony", "codeigniter":
 		return "/public"
 	}
 	return ""

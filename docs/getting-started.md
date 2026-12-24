@@ -68,6 +68,14 @@ uploy rollback staging
 
 Rollback restores files. It does not undo database changes.
 
+## Look around in a browser
+
+```sh
+uploy ui
+```
+
+The dashboard shows your targets, plans, releases and activity. It is view only, runs on your computer alone and stops with Ctrl+C. Do not share the address it prints.
+
 ## If something goes wrong
 
 | Message | What to do |

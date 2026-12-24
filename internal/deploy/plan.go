@@ -57,16 +57,42 @@ func hasComposer(dir string) bool {
 	return err == nil
 }
 
-// Shared lists the paths kept between releases.
-func Shared(c *config.Config) []string {
-	if len(c.Shared) == 0 && c.Recipe == "wordpress" {
+// DefaultShared is what a recipe keeps between releases.
+func DefaultShared(recipe string) []string {
+	switch recipe {
+	case "laravel":
+		return []string{"storage", ".env"}
+	case "symfony":
+		return []string{".env", "var/log"}
+	case "codeigniter":
+		return []string{".env", "writable"}
+	case "wordpress":
 		return []string{"wp-content/uploads", "wp-config.php"}
 	}
-	if len(c.Shared) > 0 || c.Recipe != "laravel" {
+	return nil
+}
+
+// Shared lists the paths kept between releases.
+func Shared(c *config.Config) []string {
+	if len(c.Shared) > 0 {
 		return c.Shared
 	}
-	return []string{"storage", ".env"}
+	return DefaultShared(c.Recipe)
 }
+
+// needsEnvFile reports whether the app reads its settings from a .env file.
+func needsEnvFile(recipe string) bool {
+	return recipe == "laravel" || recipe == "symfony" || recipe == "codeigniter"
+}
+
+func hasPHPFiles(dir string) bool {
+	found, _ := filepath.Glob(filepath.Join(dir, "*.php"))
+	return len(found) > 0
+}
+
+// sparkMigrate fails when a migration does: CodeIgniter's own exit code says
+// success even then, so its output is read as well.
+const sparkMigrate = `s=0; out=$(php spark migrate --all 2>&1) || s=$?; echo "$out" >&2; case "$out" in *'Exception]'*|*'Error]'*) s=1;; esac; [ $s -eq 0 ]`
 
 func recipeCommands(c *config.Config, dir string) []Command {
 	if !RecipeSteps(c) {
@@ -77,6 +103,16 @@ func recipeCommands(c *config.Config, dir string) []Command {
 	switch c.Recipe {
 	case "laravel":
 		run = []string{composer, "php artisan migrate --force", "php artisan config:cache", "php artisan route:cache", "php artisan view:cache"}
+	case "symfony":
+		run = []string{composer}
+		if hasPHPFiles(filepath.Join(dir, "migrations")) {
+			run = append(run, "php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration")
+		}
+	case "codeigniter":
+		run = []string{composer}
+		if hasPHPFiles(filepath.Join(dir, "app", "Database", "Migrations")) {
+			run = append(run, sparkMigrate)
+		}
 	case "php":
 		if hasComposer(dir) {
 			run = []string{composer}
@@ -107,8 +143,8 @@ func (s *Session) Effective() *config.Config {
 	off := false
 	c.RecipeSteps = &off
 	c.Shared = nil
-	if c.Recipe == "laravel" {
-		c.Shared = []string{"storage", ".env"}
+	if needsEnvFile(c.Recipe) {
+		c.Shared = DefaultShared(c.Recipe)
 	}
 	return &c
 }
@@ -128,7 +164,14 @@ func Scan(c *config.Config, dir string) (*project.Result, error) {
 	if c.Recipe == "wordpress" {
 		recipe = "wordpress" // these paths hold site data on every method
 	}
-	return project.Scan(dir, project.NewExcluder(recipe, exclude, Shared(c)))
+	root := dir
+	if c.Publish != "" {
+		root = filepath.Join(dir, filepath.FromSlash(c.Publish))
+		if info, err := os.Lstat(root); err != nil || !info.IsDir() {
+			return nil, fmt.Errorf("the folder to publish, %s, is not there; run the build first", c.Publish)
+		}
+	}
+	return project.Scan(root, project.NewExcluder(recipe, exclude, Shared(c)))
 }
 
 // NewPlan compares the local project with the server.
@@ -148,7 +191,7 @@ func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan
 		shared:         Shared(c),
 		Method:         s.Target.Method,
 		FilesOnly:      s.Target.FilesOnly(),
-		dir:            dir,
+		dir:            local.Root,
 	}
 	p.Partial = state.Partial
 	// Send doubtful files again, whatever the old list says.
@@ -164,7 +207,7 @@ func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan
 			p.UploadBytes += local.Files[f].Size
 		}
 	}
-	if s.Config.Recipe == "laravel" && !state.HasEnv {
+	if needsEnvFile(s.Config.Recipe) && !state.HasEnv {
 		for _, sh := range p.shared {
 			p.MissingEnv = p.MissingEnv || strings.TrimSpace(sh) == ".env"
 		}

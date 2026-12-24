@@ -1,5 +1,14 @@
 # Changes
 
+## 0.5.0 (not released)
+
+* New recipes for Symfony and CodeIgniter.
+* New `publish` setting to upload only a built folder, set up automatically for Vite and Create React App.
+* New `uploy ci` command that writes a GitHub Actions or GitLab pipeline.
+* New `uploy ui` command: a view only dashboard on your computer.
+* Windows builds, with colour, arrow key menus and hidden password typing. Not yet tried on a Windows computer.
+* `.github`, `.gitlab` and `.gitlab-ci.yml` are no longer uploaded. A site that has them will see them removed on its next deploy.
+
 ## 0.4.2
 
 * Fixed: Laravel deploys uploaded your local `database/database.sqlite` over the one on the server. Database files are now never uploaded.

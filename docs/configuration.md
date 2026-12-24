@@ -36,6 +36,33 @@ For a database with another name, keep it outside the releases, for example in `
 
 Over SFTP, FTPS and FTP, the database on the server stays where it is. Create it there before the first deploy.
 
+## Symfony
+
+Over SSH, UpLoy runs Composer and, if the `migrations` folder has files, Doctrine migrations. It keeps `.env` and `var/log` in `<path>/shared`.
+
+Local `.env` files are never uploaded, so create `<path>/shared/.env` with at least `APP_ENV=prod`, `APP_SECRET` and your `DATABASE_URL`. Point the web server at `<path>/current/public`.
+
+A SQLite database inside `var` would be lost on the next deploy. UpLoy stops the deploy and asks you to give a full path under `shared` instead.
+
+## CodeIgniter
+
+This is for CodeIgniter 4. Over SSH, UpLoy runs Composer and, if there are migrations, `spark migrate`. It keeps `.env` and `writable` in `<path>/shared`, so uploads, logs and SQLite databases stay.
+
+Create `<path>/shared/.env` with `CI_ENVIRONMENT = production`, and point the web server at `<path>/current/public`. The web server user must be able to write to `shared/writable`.
+
+## Vue, React and other built sites
+
+```yaml
+recipe: static
+publish: dist          # only this folder is uploaded
+hooks:
+  build: ["npm ci && npm run build"]
+```
+
+`uploy init` sets this up for Vite and Create React App projects. Your source code is not uploaded. `publish` works with the `static` recipe only.
+
+On a host that only moves files, Symfony and CodeIgniter need their dependencies installed on your computer first, and their `.env`, `var` or `writable` folders created on the server.
+
 ## Shared hosting (SFTP, FTPS, FTP)
 
 These hosts can move files but not run commands.

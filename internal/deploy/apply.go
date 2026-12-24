@@ -320,6 +320,14 @@ func (s *Session) sharedScript(p *Plan, id string) string {
 				fmt.Fprintf(b, "mkdir -p %s\n", s.at("shared", rel, d))
 			}
 		}
+		if rel == "writable" && s.Config.Recipe == "codeigniter" {
+			for _, d := range []string{"cache", "logs", "session", "uploads", "debugbar"} {
+				fmt.Fprintf(b, "mkdir -p %s\n", s.at("shared", rel, d))
+			}
+		}
+		if rel == "var/log" && s.Config.Recipe == "symfony" {
+			fmt.Fprintf(b, "mkdir -p %s\n", keep)
+		}
 		if rel == "wp-content/uploads" && s.Config.Recipe == "wordpress" {
 			// Without the folder the link points nowhere and media uploads fail.
 			fmt.Fprintf(b, "mkdir -p %s\n", keep)
@@ -327,6 +335,10 @@ func (s *Session) sharedScript(p *Plan, id string) string {
 		fmt.Fprintf(b, "mkdir -p %s %s\n", s.at("shared", path.Dir(rel)), s.at("releases", id, path.Dir(rel)))
 		fmt.Fprintf(b, "if [ -e %[1]s ] && [ ! -L %[1]s ] && [ ! -e %[2]s ]; then mv %[1]s %[2]s; fi\n", in, keep)
 		fmt.Fprintf(b, "rm -rf %s\nln -s %s %s\n", in, remote.Quote(link), in)
+	}
+	if s.Config.Recipe == "symfony" && !slices.ContainsFunc(p.shared, func(r string) bool { return r == "var" || r == "var/data" }) {
+		// A database under var/ belongs to one release and would be lost.
+		fmt.Fprintf(b, "if grep -Eq '^DATABASE_URL=.*sqlite.*project_dir' %s 2>/dev/null; then\necho 'DATABASE_URL puts the SQLite database inside the release, where the next deploy loses it. Give a path under shared/ instead.' >&2\nexit 1\nfi\n", s.at("shared", ".env"))
 	}
 	if s.Config.Recipe == "laravel" {
 		b.WriteString(s.databaseScript(p, id))
@@ -515,7 +527,7 @@ true`
 		folder += " (will be created)"
 	}
 	add("Deploy folder", v["writable"] == "1", folder, "no write access to "+s.Target.Path)
-	if RecipeSteps(s.Config) && s.Config.Recipe == "laravel" {
+	if RecipeSteps(s.Config) && needsEnvFile(s.Config.Recipe) {
 		add("PHP", v["php"] != "", v["php"], "not found on the server")
 		add("Composer", v["composer"] == "1", "found", "not found on the server")
 		if v["env"] == "1" {

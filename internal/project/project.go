@@ -44,26 +44,84 @@ func Detect(dir string) (recipe, reason string) {
 		var c struct {
 			Require map[string]string `json:"require"`
 		}
-		if json.Unmarshal(data, &c) == nil && c.Require["laravel/framework"] != "" {
-			return "laravel", "composer.json requires Laravel"
+		if json.Unmarshal(data, &c) == nil {
+			switch {
+			case c.Require["laravel/framework"] != "":
+				return "laravel", "composer.json requires Laravel"
+			case c.Require["symfony/framework-bundle"] != "":
+				return "symfony", "composer.json requires Symfony"
+			case c.Require["codeigniter4/framework"] != "":
+				return "codeigniter", "composer.json requires CodeIgniter"
+			}
 		}
 		return "php", "found composer.json"
 	}
 	if exists("index.php") {
 		return "php", "found index.php"
 	}
+	if folder, _ := Frontend(dir); folder != "" {
+		return "static", "package.json builds a front end into " + folder
+	}
 	return "static", "no PHP files found at the top level"
 }
 
+// Frontend recognises a site that is built before it is published, and returns
+// the folder the build writes and the command that runs it.
+func Frontend(dir string) (folder, build string) {
+	data, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	if err != nil {
+		return "", ""
+	}
+	for _, php := range []string{"index.php", "composer.json", "artisan"} {
+		if _, err := os.Stat(filepath.Join(dir, php)); err == nil {
+			return "", ""
+		}
+	}
+	var p struct {
+		Scripts map[string]string `json:"scripts"`
+		Deps    map[string]string `json:"dependencies"`
+		Dev     map[string]string `json:"devDependencies"`
+	}
+	if json.Unmarshal(data, &p) != nil || p.Scripts["build"] == "" {
+		return "", ""
+	}
+	has := func(name string) bool { return p.Deps[name] != "" || p.Dev[name] != "" }
+	switch {
+	case has("react-scripts"):
+		folder = "build"
+	case has("vite"):
+		folder = "dist"
+	default:
+		return "", ""
+	}
+	exists := func(name string) bool {
+		_, err := os.Stat(filepath.Join(dir, name))
+		return err == nil
+	}
+	switch {
+	case exists("pnpm-lock.yaml"):
+		build = "pnpm install --frozen-lockfile && pnpm run build"
+	case exists("yarn.lock"):
+		build = "yarn install --frozen-lockfile && yarn build"
+	case exists("package-lock.json"):
+		build = "npm ci && npm run build"
+	default:
+		build = "npm install && npm run build"
+	}
+	return folder, build
+}
+
 // Never uploaded: tool folders and local settings.
-var alwaysExclude = []string{".git", ".uploy", "node_modules", ".DS_Store", "uploy.yaml"}
+var alwaysExclude = []string{".git", ".uploy", "node_modules", ".DS_Store", "uploy.yaml", ".github", ".gitlab", ".gitlab-ci.yml"}
 
 // Never uploaded either, because they usually hold secrets.
 var secretExclude = []string{".env", ".env.*", "*.pem", "*.key", "*.p12", "*.ppk", "id_rsa*", "id_ed25519*", "auth.json"}
 
 var recipeExclude = map[string][]string{
-	"wordpress": {"/wp-config.php", "/wp-content/uploads", "/wp-content/cache", "/wp-content/upgrade", "/wp-content/debug.log"},
-	"laravel":   {"/storage", "/vendor", "/bootstrap/cache/*.php", "/public/storage", "/public/hot", DatabaseFiles},
+	"wordpress":   {"/wp-config.php", "/wp-content/uploads", "/wp-content/cache", "/wp-content/upgrade", "/wp-content/debug.log"},
+	"laravel":     {"/storage", "/vendor", "/bootstrap/cache/*.php", "/public/storage", "/public/hot", DatabaseFiles},
+	"symfony":     {"/var", "/vendor", "/public/bundles"},
+	"codeigniter": {"/writable", "/vendor"},
 }
 
 // DatabaseFiles are SQLite databases. The one on the server holds live data, so
@@ -136,6 +194,7 @@ func (e *Excluder) Excluded(rel string) bool {
 
 // Result is what Scan found.
 type Result struct {
+	Root     string // the folder the file names are relative to
 	Files    Manifest
 	Symlinks []string // skipped, they are not uploaded
 	Secrets  []string // held back on purpose
@@ -144,7 +203,7 @@ type Result struct {
 // Scan hashes every deployable file under dir.
 func Scan(dir string, ex *Excluder) (*Result, error) {
 	var files []string
-	res := &Result{}
+	res := &Result{Root: dir}
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -218,12 +277,19 @@ func hashFile(p string) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
+	exec := info.Mode()&0o111 != 0
+	// Windows has no executable bit; a script says so in its first line.
+	if runtime.GOOS == "windows" {
+		start := make([]byte, 2)
+		n, _ := f.ReadAt(start, 0)
+		exec = string(start[:n]) == "#!"
+	}
 	h := sha256.New()
 	n, err := io.Copy(h, f)
 	if err != nil {
 		return Entry{}, err
 	}
-	return Entry{Hash: hex.EncodeToString(h.Sum(nil)), Exec: info.Mode()&0o111 != 0, Size: n}, nil
+	return Entry{Hash: hex.EncodeToString(h.Sum(nil)), Exec: exec, Size: n}, nil
 }
 
 // Diff lists what must change on the server to turn old into new.

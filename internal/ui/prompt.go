@@ -4,8 +4,6 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -126,14 +124,11 @@ func (u *UI) Confirm(question string, def bool) (bool, error) {
 
 // Secret asks for a value without showing it.
 func (u *UI) Secret(question string) (string, error) {
-	saved, err := stty(u.In, "-g")
+	restore, err := hideTyping(u.In)
 	if err != nil {
 		return "", errors.New("cannot hide typing here; set password_env for this target")
 	}
-	if _, err := stty(u.In, "-echo"); err != nil {
-		return "", err
-	}
-	defer func() { _, _ = stty(u.In, saved) }()
+	defer restore()
 	answer, _, err := u.prompt(question, "")
 	fmt.Fprintln(u.Out)
 	return answer, err
@@ -142,26 +137,16 @@ func (u *UI) Secret(question string) (string, error) {
 // Option is one choice in Select.
 type Option struct{ Value, Label, Note string }
 
-func stty(in *os.File, args ...string) (string, error) {
-	cmd := exec.Command("stty", args...)
-	cmd.Stdin = in
-	out, err := cmd.Output()
-	return strings.TrimSpace(string(out)), err
-}
-
 // Select lets the user choose with the arrow keys, falling back to numbers.
 func (u *UI) Select(question string, options []Option, def int) (string, error) {
 	u.blank = false
 	fmt.Fprintln(u.Out, "  "+u.Accent("?")+" "+u.Bold(question))
-	saved, err := stty(u.In, "-g")
-	if err == nil {
-		_, err = stty(u.In, "-icanon", "-echo", "-isig", "min", "1", "time", "0")
-	}
+	restore, err := keyByKey(u.In)
 	if err != nil {
 		return u.selectByNumber(options, def)
 	}
 	defer func() {
-		_, _ = stty(u.In, saved)
+		restore()
 		fmt.Fprint(u.Out, "\x1b[?25h")
 	}()
 	fmt.Fprint(u.Out, "\x1b[?25l")

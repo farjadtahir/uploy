@@ -28,7 +28,7 @@ type options struct {
 	port                                                                                  int
 	method                                                                                string
 	json, noColor, quiet, yes, dryRun, files, noBuild, autoRollback, help, version        bool
-	allowPlain                                                                            bool
+	allowPlain, noOpen                                                                    bool
 }
 
 type app struct {
@@ -65,6 +65,8 @@ func init() {
 		{"rollback", "<target>", "Go back to the previous release", (*app).rollbackCmd},
 		{"releases", "<target>", "Show what was deployed, and by whom", (*app).releasesCmd},
 		{"unlock", "<target>", "Clear a lock left by an interrupted deploy", (*app).unlockCmd},
+		{"ci", "github | gitlab <target>", "Write a deploy pipeline", (*app).ciCmd},
+		{"ui", "", "Open a view only dashboard", (*app).uiCmd},
 		{"mcp", "", "Let an AI assistant work with this project", (*app).mcpCmd},
 		{"trust", "", "Let the assistant use this config", (*app).trustCmd},
 		{"approve", "[request]", "Approve what the assistant asked to do", (*app).approveCmd},
@@ -84,7 +86,7 @@ func parse(args []string) (options, []string, error) {
 	fs.IntVar(&o.port, "port", 0, "")
 	for name, p := range map[string]*bool{"json": &o.json, "allow-plaintext": &o.allowPlain, "no-color": &o.noColor, "quiet": &o.quiet, "q": &o.quiet,
 		"yes": &o.yes, "y": &o.yes, "dry-run": &o.dryRun, "files": &o.files, "no-build": &o.noBuild,
-		"rollback-on-failure": &o.autoRollback, "help": &o.help, "h": &o.help, "version": &o.version} {
+		"rollback-on-failure": &o.autoRollback, "help": &o.help, "h": &o.help, "version": &o.version, "no-open": &o.noOpen} {
 		fs.BoolVar(p, name, false, "")
 	}
 	// Flags are accepted before, between and after words.
@@ -268,7 +270,7 @@ func (a *app) help() {
 	u.Println("  " + u.Dim("Usage") + "  uploy <command> [options]")
 	u.Println()
 	for _, c := range commands {
-		u.Printf("  %s %s %s\n", u.Accent(fmt.Sprintf("%-9s", c.name)), u.Dim(fmt.Sprintf("%-20s", c.args)), c.summary)
+		u.Printf("  %s %s %s\n", u.Accent(fmt.Sprintf("%-9s", c.name)), u.Dim(fmt.Sprintf("%-26s", c.args)), c.summary)
 	}
 	u.Println()
 	u.Section("Options")
