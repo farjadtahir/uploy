@@ -63,7 +63,26 @@ var secretExclude = []string{".env", ".env.*", "*.pem", "*.key", "*.p12", "*.ppk
 
 var recipeExclude = map[string][]string{
 	"wordpress": {"/wp-config.php", "/wp-content/uploads", "/wp-content/cache", "/wp-content/upgrade", "/wp-content/debug.log"},
-	"laravel":   {"/storage", "/vendor", "/bootstrap/cache/*.php", "/public/storage", "/public/hot"},
+	"laravel":   {"/storage", "/vendor", "/bootstrap/cache/*.php", "/public/storage", "/public/hot", DatabaseFiles},
+}
+
+// DatabaseFiles are SQLite databases. The one on the server holds live data, so
+// a local one is never uploaded over it.
+const DatabaseFiles = "/database/*.sqlite*"
+
+// WithoutDatabases drops database files from a Laravel file list, so that an
+// earlier upload of one is never changed, removed or restored.
+func WithoutDatabases(recipe string, m Manifest) Manifest {
+	if recipe != "laravel" {
+		return m
+	}
+	out := Manifest{}
+	for name, e := range m {
+		if !Matches(DatabaseFiles, name) {
+			out[name] = e
+		}
+	}
+	return out
 }
 
 // Matches reports whether rel is matched by a pattern. A pattern containing a

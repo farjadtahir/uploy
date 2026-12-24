@@ -1,7 +1,9 @@
 # Changes
 
-## 0.4.2 (not released)
+## 0.4.2
 
+* Fixed: Laravel deploys uploaded your local `database/database.sqlite` over the one on the server. Database files are now never uploaded.
+* Fixed: on Laravel over SSH, the SQLite database lived inside the release, so a rollback brought back old data. It is now kept in `shared/database`.
 * FTP and FTPS deploys now stop before changing anything if a file name holds a backslash or ends in a space. Some servers reject or silently rename these.
 
 ## 0.4.1

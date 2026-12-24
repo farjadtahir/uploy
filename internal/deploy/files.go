@@ -506,7 +506,8 @@ func (s *Session) fileRollback(ctx context.Context, id string) error {
 				return errors.New("the file list on the server contains an unsafe entry")
 			}
 		}
-		d := project.Compare(files, old.Files)
+		old.Files = project.WithoutDatabases(s.Config.Recipe, old.Files)
+		d := project.Compare(project.WithoutDatabases(s.Config.Recipe, files), old.Files)
 		for _, f := range dirty {
 			if _, ok := old.Files[f]; ok && !slices.Contains(d.Changed, f) && !slices.Contains(d.Added, f) {
 				d.Changed = append(d.Changed, f)

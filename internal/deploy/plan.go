@@ -122,7 +122,7 @@ func Scan(c *config.Config, dir string) (*project.Result, error) {
 	}
 	recipe := c.Recipe
 	if recipe == "laravel" && !RecipeSteps(c) {
-		exclude = append([]string{"/storage", "/bootstrap/cache/*.php", "/public/storage", "/public/hot"}, exclude...)
+		exclude = append([]string{project.DatabaseFiles, "/storage", "/bootstrap/cache/*.php", "/public/storage", "/public/hot"}, exclude...)
 		recipe = "" // without composer on the server, vendor must be uploaded
 	}
 	if c.Recipe == "wordpress" {
@@ -136,7 +136,7 @@ func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan
 	c := s.Effective()
 	p := &Plan{
 		Target: s.Name, Server: s.Target.Address(), Path: s.Target.Path, Previous: state.Current,
-		Changes:        project.Compare(state.Manifest, local.Files),
+		Changes:        project.Compare(project.WithoutDatabases(s.Config.Recipe, state.Manifest), local.Files),
 		Files:          len(local.Files),
 		BeforeActivate: append(append([]Command{}, recipeCommands(c, dir)...), hooks(s.Config.Hooks.BeforeActivate)...),
 		AfterActivate:  hooks(s.Config.Hooks.AfterActivate),

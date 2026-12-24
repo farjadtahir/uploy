@@ -197,3 +197,36 @@ func TestSSH(t *testing.T) {
 	}
 	deployAndRollBack(t, "ssh", func(site string) string { return filepath.Join(site, "current") })
 }
+
+// The database holds live data: neither a deploy nor a rollback may swap it,
+// and a developer's local copy must never reach the server.
+func TestSSHLaravelDatabase(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("SSH deploys need a server with GNU mv")
+	}
+	s := start(t)
+	project := filepath.Join(s.root, "project")
+	site := filepath.Join(s.root, "site")
+	write(t, filepath.Join(site, "shared", ".env"), "DB_CONNECTION=sqlite\n", 0o600)
+	write(t, filepath.Join(project, "uploy.yaml"),
+		"project: e2e\nrecipe: laravel\nrecipe_steps: false\ntargets:\n  staging:\n    method: ssh\n    host: testbox\n    path: "+site+"\n", 0o644)
+	write(t, filepath.Join(project, "artisan"), "one", 0o644)
+	write(t, filepath.Join(project, "database", "database.sqlite"), "local", 0o644)
+	db := filepath.Join(site, "current", "database", "database.sqlite")
+	expect := func(step, want string) {
+		t.Helper()
+		if got := read(t, db); got != want {
+			t.Errorf("after %s the database is %q, want %q", step, got, want)
+		}
+	}
+
+	s.uploy(t, project, "deploy", "staging", "--yes")
+	expect("the first deploy", "")
+	write(t, db, "live", 0o644)
+	write(t, filepath.Join(project, "artisan"), "two", 0o644)
+	s.uploy(t, project, "deploy", "staging", "--yes")
+	expect("a second deploy", "live")
+	write(t, db, "newer", 0o644)
+	s.uploy(t, project, "rollback", "staging", "--yes")
+	expect("a rollback", "newer")
+}

@@ -15,6 +15,7 @@ import (
 	"os/user"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -328,10 +329,41 @@ func (s *Session) sharedScript(p *Plan, id string) string {
 		fmt.Fprintf(b, "rm -rf %s\nln -s %s %s\n", in, remote.Quote(link), in)
 	}
 	if s.Config.Recipe == "laravel" {
+		b.WriteString(s.databaseScript(p, id))
 		dir := s.at("releases", id)
 		fmt.Fprintf(b, "cd %s\nmkdir -p bootstrap/cache\nrm -f bootstrap/cache/*.php\n", dir)
 		b.WriteString("if [ -d public ]; then rm -rf public/storage; ln -s ../storage/app/public public/storage; fi\n")
 	}
+	return b.String()
+}
+
+// databaseScript keeps Laravel's SQLite database in shared/, outside the
+// releases, so that a deploy or a rollback never swaps the live data.
+func (s *Session) databaseScript(p *Plan, id string) string {
+	const rel = "database/database.sqlite"
+	if slices.Contains(p.shared, "database") || slices.Contains(p.shared, rel) {
+		return "" // the configuration already shares it
+	}
+	keep := s.at("shared", rel)
+	env := s.at("shared", ".env")
+	link := "ln -sfn ../../../shared/" + rel
+	b := &strings.Builder{}
+	// A site deployed by an earlier version has its data in the live release.
+	// Move that one, not the copy just made, and link every older release to it.
+	if p.Previous != "" {
+		live := s.at("releases", p.Previous, rel)
+		fmt.Fprintf(b, "if [ ! -e %[1]s ] && [ -f %[2]s ] && [ ! -L %[2]s ]; then\n", keep, live)
+		fmt.Fprintf(b, "mkdir -p %s\nchmod --reference=%s %s\n", s.at("shared", "database"), s.at("releases", p.Previous, "database"), s.at("shared", "database"))
+		for _, end := range []string{"-wal", "-shm", "-journal", ""} {
+			fmt.Fprintf(b, "if [ -f %[1]s ]; then mv %[1]s %[2]s; fi\n", s.at("releases", p.Previous, rel+end), s.at("shared", rel+end))
+		}
+		fmt.Fprintf(b, "%s %s\n", link, live)
+		fmt.Fprintf(b, "for f in %s/*/%s; do\nif [ -f \"$f\" ] && [ ! -L \"$f\" ]; then mv \"$f\" \"$f.before-shared\"; %s \"$f\"; fi\ndone\nfi\n", s.at("releases"), rel, link)
+	}
+	// A new SQLite site needs an empty file for the first migration.
+	fmt.Fprintf(b, "if [ ! -e %[1]s ] && ! grep -q '^DB_DATABASE=' %[2]s 2>/dev/null && { grep -Eq '^DB_CONNECTION=.?sqlite' %[2]s 2>/dev/null || ! grep -q '^DB_CONNECTION=' %[2]s 2>/dev/null; }; then\nmkdir -p %[3]s\n: > %[1]s\nfi\n", keep, env, s.at("shared", "database"))
+	in := s.at("releases", id, rel)
+	fmt.Fprintf(b, "if [ -e %s ]; then\nmkdir -p %s\nrm -f %s-wal %s-shm %s-journal\n%s %s\nfi\n", keep, s.at("releases", id, "database"), in, in, in, link, in)
 	return b.String()
 }
 
