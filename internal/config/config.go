@@ -230,9 +230,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("project: %w", err)
 	}
 	switch c.Recipe {
-	case "laravel", "symfony", "codeigniter", "wordpress", "php", "static":
+	case "laravel", "symfony", "codeigniter", "drupal", "cakephp", "yii2", "craftcms", "wordpress", "php", "node", "static":
 	default:
-		return fmt.Errorf("recipe must be laravel, symfony, codeigniter, wordpress, php or static, not %q", c.Recipe)
+		return fmt.Errorf("recipe must be laravel, symfony, codeigniter, drupal, cakephp, yii2, craftcms, wordpress, php, node or static, not %q", c.Recipe)
 	}
 	if p := c.Publish; p != "" {
 		if c.Recipe != "static" {
@@ -280,6 +280,9 @@ func (c *Config) Validate() error {
 			if (&Hooks{}).List(hook) == nil {
 				return fmt.Errorf("target %s: there is no hook called %q; the hooks are %s", name, hook, strings.Join(HookNames, ", "))
 			}
+		}
+		if t.FilesOnly() && c.Recipe == "node" {
+			return fmt.Errorf("target %s uses %s, but a Node app needs ssh to install packages and restart", name, t.Method)
 		}
 		if t.FilesOnly() && c.HooksFor(t).OnServer() {
 			return fmt.Errorf("target %s uses %s, which cannot run the server hooks in this file", name, t.Method)

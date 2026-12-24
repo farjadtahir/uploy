@@ -52,6 +52,14 @@ func Detect(dir string) (recipe, reason string) {
 				return "symfony", "composer.json requires Symfony"
 			case c.Require["codeigniter4/framework"] != "":
 				return "codeigniter", "composer.json requires CodeIgniter"
+			case c.Require["drupal/core-recommended"] != "" || c.Require["drupal/core"] != "":
+				return "drupal", "composer.json requires Drupal"
+			case c.Require["craftcms/cms"] != "":
+				return "craftcms", "composer.json requires Craft CMS"
+			case c.Require["cakephp/cakephp"] != "":
+				return "cakephp", "composer.json requires CakePHP"
+			case c.Require["yiisoft/yii2"] != "":
+				return "yii2", "composer.json requires Yii 2"
 			}
 		}
 		return "php", "found composer.json"
@@ -59,17 +67,83 @@ func Detect(dir string) (recipe, reason string) {
 	if exists("index.php") {
 		return "php", "found index.php"
 	}
+	if server := nodeServer(dir); server != "" {
+		return "node", "package.json starts a server using " + server
+	}
 	if folder, _ := Frontend(dir); folder != "" {
 		return "static", "package.json builds a front end into " + folder
 	}
 	return "static", "no PHP files found at the top level"
 }
 
+// nodeServer names the server framework of a Node app, or "".
+func nodeServer(dir string) string {
+	for _, php := range []string{"index.php", "composer.json", "artisan"} {
+		if _, err := os.Stat(filepath.Join(dir, php)); err == nil {
+			return ""
+		}
+	}
+	p := readPackage(dir)
+	if p.Scripts["start"] == "" {
+		return ""
+	}
+	for _, name := range []string{"next", "nuxt", "@nestjs/core", "express", "fastify", "koa", "hono"} {
+		if p.Deps[name] != "" {
+			return name
+		}
+	}
+	return ""
+}
+
+type packageJSON struct {
+	Scripts map[string]string `json:"scripts"`
+	Deps    map[string]string `json:"dependencies"`
+	Dev     map[string]string `json:"devDependencies"`
+}
+
+func readPackage(dir string) packageJSON {
+	var p packageJSON
+	data, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	if err != nil || json.Unmarshal(data, &p) != nil {
+		return packageJSON{}
+	}
+	return p
+}
+
+// NodeInstall is the command that installs a Node app's packages on the
+// server, building it there when it has a build script.
+func NodeInstall(dir string) string {
+	exists := func(name string) bool {
+		_, err := os.Stat(filepath.Join(dir, name))
+		return err == nil
+	}
+	build := readPackage(dir).Scripts["build"] != ""
+	switch {
+	case exists("pnpm-lock.yaml"):
+		if build {
+			return "pnpm install --frozen-lockfile && pnpm run build && pnpm prune --prod"
+		}
+		return "pnpm install --frozen-lockfile --prod"
+	case exists("yarn.lock"):
+		if build {
+			return "yarn install --frozen-lockfile && yarn build && yarn install --frozen-lockfile --production --ignore-scripts"
+		}
+		return "yarn install --frozen-lockfile --production"
+	}
+	install := "npm install"
+	if exists("package-lock.json") {
+		install = "npm ci"
+	}
+	if build {
+		return install + " && npm run build && npm prune --omit=dev"
+	}
+	return install + " --omit=dev"
+}
+
 // Frontend recognises a site that is built before it is published, and returns
 // the folder the build writes and the command that runs it.
 func Frontend(dir string) (folder, build string) {
-	data, err := os.ReadFile(filepath.Join(dir, "package.json"))
-	if err != nil {
+	if nodeServer(dir) != "" {
 		return "", ""
 	}
 	for _, php := range []string{"index.php", "composer.json", "artisan"} {
@@ -77,12 +151,8 @@ func Frontend(dir string) (folder, build string) {
 			return "", ""
 		}
 	}
-	var p struct {
-		Scripts map[string]string `json:"scripts"`
-		Deps    map[string]string `json:"dependencies"`
-		Dev     map[string]string `json:"devDependencies"`
-	}
-	if json.Unmarshal(data, &p) != nil || p.Scripts["build"] == "" {
+	p := readPackage(dir)
+	if p.Scripts["build"] == "" {
 		return "", ""
 	}
 	has := func(name string) bool { return p.Deps[name] != "" || p.Dev[name] != "" }
@@ -117,12 +187,32 @@ var alwaysExclude = []string{".git", ".uploy", "node_modules", ".DS_Store", "upl
 // Never uploaded either, because they usually hold secrets.
 var secretExclude = []string{".env", ".env.*", "*.pem", "*.key", "*.p12", "*.ppk", "id_rsa*", "id_ed25519*", "auth.json"}
 
+// Site data and local settings that belong to the server.
 var recipeExclude = map[string][]string{
 	"wordpress":   {"/wp-config.php", "/wp-content/uploads", "/wp-content/cache", "/wp-content/upgrade", "/wp-content/debug.log"},
-	"laravel":     {"/storage", "/vendor", "/bootstrap/cache/*.php", "/public/storage", "/public/hot", DatabaseFiles},
-	"symfony":     {"/var", "/vendor", "/public/bundles"},
-	"codeigniter": {"/writable", "/vendor"},
+	"laravel":     {"/storage", "/bootstrap/cache/*.php", "/public/storage", "/public/hot", DatabaseFiles},
+	"symfony":     {"/var", "/public/bundles"},
+	"codeigniter": {"/writable"},
+	"drupal":      {"/web/sites/default/files", "/web/sites/default/settings.php", "/web/sites/default/settings.local.php"},
+	"cakephp":     {"/config/app_local.php", "/tmp", "/logs"},
+	"yii2":        {"/runtime", "/web/assets"},
+	"craftcms":    {"/storage", "/web/cpresources"},
+	"node":        {"/.next/cache", "/.nuxt"},
 }
+
+// Folders that the package manager fills again on the server.
+var installed = map[string][]string{
+	"laravel":     {"/vendor"},
+	"symfony":     {"/vendor"},
+	"codeigniter": {"/vendor"},
+	"drupal":      {"/vendor", "/web/core", "/web/modules/contrib", "/web/themes/contrib", "/web/profiles/contrib"},
+	"cakephp":     {"/vendor"},
+	"yii2":        {"/vendor"},
+	"craftcms":    {"/vendor"},
+}
+
+// Installed lists what need not be uploaded when the server installs packages.
+func Installed(recipe string) []string { return installed[recipe] }
 
 // DatabaseFiles are SQLite databases. The one on the server holds live data, so
 // a local one is never uploaded over it.

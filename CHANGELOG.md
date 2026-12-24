@@ -1,6 +1,11 @@
 # Changes
 
-## 0.8.0 (not released)
+## 0.9.0 (not released)
+
+* New recipes: `drupal`, `cakephp`, `yii2`, `craftcms` and `node`.
+* Fixed: with the `symfony` or `codeigniter` recipe, `vendor` was not uploaded over SFTP, FTPS, FTP or cPanel, or with `recipe_steps: false`. The deployed site could not run.
+
+## 0.8.0
 
 * New method `cpanel` deploys through the cPanel API with an API token. It is experimental: it has not been run against a real cPanel server yet. Before changing anything it tests the server with throwaway files.
 * `uploy validate` checks every target in `uploy.yaml` without connecting.

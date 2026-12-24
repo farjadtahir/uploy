@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"runtime"
 	"slices"
 	"strings"
@@ -202,7 +203,7 @@ func (a *app) showPlan(p *deploy.Plan) {
 	}
 	if p.MissingEnv {
 		u.Println()
-		u.Warn(p.Path + "/shared/.env does not exist on the server yet")
+		u.Warn(p.Path + "/shared/" + p.SettingsFile + " does not exist on the server yet")
 	}
 	for _, why := range p.Blocked {
 		u.Println()
@@ -324,8 +325,9 @@ func (a *app) deployCmd() error {
 		return blocked(p)
 	}
 	if p.MissingEnv {
-		return fail(fmt.Sprintf("Create it, then deploy again:\nssh %s 'mkdir -p %s/shared && nano %s/shared/.env'", p.Server, p.Path, p.Path),
-			"the server has no environment file yet, so nothing was deployed")
+		file := p.Path + "/shared/" + p.SettingsFile
+		return fail(fmt.Sprintf("Create it, then deploy again:\nssh %s 'mkdir -p %s && nano %s'", p.Server, path.Dir(file), file),
+			"the server has no %s yet, so nothing was deployed", path.Base(file))
 	}
 	// Nothing to send and nothing to run.
 	if p.Previous != "" && !p.Partial && p.Changes.Empty() && len(p.BeforeActivate) == 0 && !slices.ContainsFunc(p.AfterActivate, required) {

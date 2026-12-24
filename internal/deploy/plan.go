@@ -56,6 +56,7 @@ type Plan struct {
 	Secrets        []string     `json:"kept_local,omitempty"`
 	Symlinks       []string     `json:"skipped_links,omitempty"`
 	MissingEnv     bool         `json:"missing_env,omitempty"`
+	SettingsFile   string       `json:"settings_file,omitempty"`
 	Approval       bool         `json:"approval_required"`
 	Method         string       `json:"method,omitempty"`
 	FilesOnly      bool         `json:"files_only,omitempty"`
@@ -86,8 +87,45 @@ func DefaultShared(recipe string) []string {
 		return []string{".env", "writable"}
 	case "wordpress":
 		return []string{"wp-content/uploads", "wp-config.php"}
+	case "drupal":
+		return []string{"web/sites/default/files", "web/sites/default/settings.php"}
+	case "cakephp":
+		return []string{"config/app_local.php", "logs"}
+	case "yii2":
+		return []string{"runtime", "web/assets"}
+	case "craftcms":
+		return []string{".env", "storage", "web/cpresources"}
+	case "node":
+		return []string{".env"}
 	}
 	return nil
+}
+
+// SettingsFile is the file with server settings that a person must create in
+// shared/ before the first deploy, or "" when the recipe needs none.
+func SettingsFile(recipe string) string {
+	switch recipe {
+	case "laravel", "symfony", "codeigniter", "craftcms":
+		return ".env"
+	case "drupal":
+		return "web/sites/default/settings.php"
+	case "cakephp":
+		return "config/app_local.php"
+	}
+	return ""
+}
+
+// PublicFolder is where the web server should point, inside the release.
+func PublicFolder(recipe string) string {
+	switch recipe {
+	case "laravel", "symfony", "codeigniter":
+		return "/public"
+	case "drupal", "yii2", "craftcms":
+		return "/web"
+	case "cakephp":
+		return "/webroot"
+	}
+	return ""
 }
 
 // Shared lists the paths kept between releases.
@@ -96,11 +134,6 @@ func Shared(c *config.Config) []string {
 		return c.Shared
 	}
 	return DefaultShared(c.Recipe)
-}
-
-// needsEnvFile reports whether the app reads its settings from a .env file.
-func needsEnvFile(recipe string) bool {
-	return recipe == "laravel" || recipe == "symfony" || recipe == "codeigniter"
 }
 
 func hasPHPFiles(dir string) bool {
@@ -112,7 +145,18 @@ func hasPHPFiles(dir string) bool {
 // success even then, so its output is read as well.
 const sparkMigrate = `s=0; out=$(php spark migrate --all 2>&1) || s=$?; echo "$out" >&2; case "$out" in *'Exception]'*|*'Error]'*) s=1;; esac; [ $s -eq 0 ]`
 
-func recipeCommands(c *config.Config, dir string) []Command {
+// requires reports whether composer.json asks for a package.
+func requires(dir, name string) bool {
+	var c struct {
+		Require map[string]string `json:"require"`
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "composer.json"))
+	return err == nil && json.Unmarshal(data, &c) == nil && c.Require[name] != ""
+}
+
+// live is false on the first deploy, when there may be no installed site for
+// an application's own update command to work on.
+func recipeCommands(c *config.Config, dir string, live bool) []Command {
 	if !RecipeSteps(c) {
 		return nil
 	}
@@ -131,6 +175,28 @@ func recipeCommands(c *config.Config, dir string) []Command {
 		if hasPHPFiles(filepath.Join(dir, "app", "Database", "Migrations")) {
 			run = append(run, sparkMigrate)
 		}
+	case "drupal":
+		run = []string{composer}
+		if live && requires(dir, "drush/drush") {
+			run = append(run, "vendor/bin/drush updatedb --yes", "vendor/bin/drush cache:rebuild")
+		}
+	case "craftcms":
+		run = []string{composer}
+		if live {
+			run = append(run, "php craft up --interactive=0")
+		}
+	case "cakephp":
+		run = []string{composer}
+		if hasPHPFiles(filepath.Join(dir, "config", "Migrations")) {
+			run = append(run, "bin/cake migrations migrate")
+		}
+	case "yii2":
+		run = []string{composer}
+		if hasPHPFiles(filepath.Join(dir, "migrations")) {
+			run = append(run, "php yii migrate --interactive=0")
+		}
+	case "node":
+		run = []string{project.NodeInstall(dir)}
 	case "php":
 		if hasComposer(dir) {
 			run = []string{composer}
@@ -231,9 +297,6 @@ func (s *Session) Effective() *config.Config {
 	off := false
 	c.RecipeSteps = &off
 	c.Shared = nil
-	if needsEnvFile(c.Recipe) {
-		c.Shared = DefaultShared(c.Recipe)
-	}
 	return &c
 }
 
@@ -244,13 +307,9 @@ func Scan(c *config.Config, dir string) (*project.Result, error) {
 	if c.Recipe == "php" && RecipeSteps(c) && hasComposer(dir) {
 		exclude = append([]string{"/vendor"}, exclude...)
 	}
-	recipe := c.Recipe
-	if recipe == "laravel" && !RecipeSteps(c) {
-		exclude = append([]string{project.DatabaseFiles, "/storage", "/bootstrap/cache/*.php", "/public/storage", "/public/hot"}, exclude...)
-		recipe = "" // without composer on the server, vendor must be uploaded
-	}
-	if c.Recipe == "wordpress" {
-		recipe = "wordpress" // these paths hold site data on every method
+	// Without a package manager on the server, the packages must be uploaded.
+	if RecipeSteps(c) {
+		exclude = append(append([]string{}, project.Installed(c.Recipe)...), exclude...)
 	}
 	root := dir
 	if c.Publish != "" {
@@ -259,7 +318,7 @@ func Scan(c *config.Config, dir string) (*project.Result, error) {
 			return nil, fmt.Errorf("the folder to publish, %s, is not there; run the build first", c.Publish)
 		}
 	}
-	return project.Scan(root, project.NewExcluder(recipe, exclude, Shared(c)))
+	return project.Scan(root, project.NewExcluder(c.Recipe, exclude, Shared(c)))
 }
 
 // NewPlan compares the local project with the server.
@@ -270,7 +329,7 @@ func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan
 		Target: s.Name, Server: s.Target.Address(), Path: s.Target.Path, Previous: state.Current,
 		Changes:        project.Compare(project.WithoutDatabases(s.Config.Recipe, state.Manifest), local.Files),
 		Files:          len(local.Files),
-		BeforeActivate: s.withBackup(append(append([]Command{}, recipeCommands(c, dir)...), hooks(own.BeforeActivate)...)),
+		BeforeActivate: s.withBackup(append(append([]Command{}, recipeCommands(c, dir, state.Current != "")...), hooks(own.BeforeActivate)...)),
 		AfterActivate:  append(append([]Command{}, s.refreshCommands()...), hooks(own.AfterActivate)...),
 		DeployFailed:   hooks(own.DeployFailed),
 		AfterRollback:  hooks(own.AfterRollback),
@@ -304,9 +363,11 @@ func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan
 			p.UploadBytes += local.Files[f].Size
 		}
 	}
-	if needsEnvFile(s.Config.Recipe) && !state.HasEnv {
+	if file := SettingsFile(s.Config.Recipe); file != "" && !state.HasEnv {
 		for _, sh := range p.shared {
-			p.MissingEnv = p.MissingEnv || strings.TrimSpace(sh) == ".env"
+			if strings.TrimSpace(sh) == file {
+				p.MissingEnv, p.SettingsFile = true, file
+			}
 		}
 	}
 	// The ID covers everything an approval is meant to cover.

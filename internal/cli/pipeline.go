@@ -13,7 +13,7 @@ import (
 )
 
 // latestRelease is what a development build writes into a pipeline.
-const latestRelease = "0.8.0"
+const latestRelease = "0.9.0"
 
 var (
 	releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)

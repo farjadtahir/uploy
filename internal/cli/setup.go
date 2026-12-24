@@ -54,6 +54,11 @@ func (a *app) initCmd() error {
 				{Value: "laravel", Label: "Laravel", Note: "composer, migrations, caches"},
 				{Value: "symfony", Label: "Symfony", Note: "composer, migrations, keeps logs"},
 				{Value: "codeigniter", Label: "CodeIgniter", Note: "composer, migrations, keeps writable"},
+				{Value: "drupal", Label: "Drupal", Note: "composer, database updates, keeps files"},
+				{Value: "cakephp", Label: "CakePHP", Note: "composer, migrations, keeps logs"},
+				{Value: "yii2", Label: "Yii 2", Note: "composer, migrations, keeps runtime"},
+				{Value: "craftcms", Label: "Craft CMS", Note: "composer, craft up, keeps storage"},
+				{Value: "node", Label: "Node.js app", Note: "npm on the server, SSH only"},
 				{Value: "wordpress", Label: "WordPress", Note: "keeps wp-config.php and uploads"},
 				{Value: "php", Label: "PHP", Note: "composer when composer.json exists"},
 				{Value: "static", Label: "Static", Note: "upload files only"},
@@ -390,13 +395,7 @@ func splitUser(s string) (user, host string) {
 	return "", s
 }
 
-func publicDir(c *config.Config) string {
-	switch c.Recipe {
-	case "laravel", "symfony", "codeigniter":
-		return "/public"
-	}
-	return ""
-}
+func publicDir(c *config.Config) string { return deploy.PublicFolder(c.Recipe) }
 
 func (a *app) checkCmd() error {
 	_, s, err := a.session("check")

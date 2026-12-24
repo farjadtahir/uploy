@@ -4,7 +4,8 @@
 
 ```yaml
 project: shop
-recipe: laravel            # laravel, wordpress, php or static
+recipe: laravel            # laravel, symfony, codeigniter, drupal, cakephp,
+                           # yii2, craftcms, wordpress, php, node or static
 shared: [storage, .env]    # kept between releases
 exclude: [tests, "*.log"]  # never uploaded
 keep_releases: 5
@@ -49,6 +50,47 @@ A SQLite database inside `var` would be lost on the next deploy. UpLoy stops the
 This is for CodeIgniter 4. Over SSH, UpLoy runs Composer and, if there are migrations, `spark migrate`. It keeps `.env` and `writable` in `<path>/shared`, so uploads, logs and SQLite databases stay.
 
 Create `<path>/shared/.env` with `CI_ENVIRONMENT = production`, and point the web server at `<path>/current/public`. The web server user must be able to write to `shared/writable`.
+
+## Drupal
+
+For projects made with `drupal/recommended-project`, with the site in `web`. Over SSH, UpLoy runs Composer and, after the first deploy, `drush updatedb` and `drush cache:rebuild`. Add Drush with `composer require drush/drush`, or no updates run.
+
+Create `<path>/shared/web/sites/default/settings.php` before the first deploy, install the site on the server, and point the web server at `<path>/current/web`. Configuration import is not automatic. Add it as a hook if you use it:
+
+```yaml
+hooks:
+  after_activate: ["vendor/bin/drush config:import --yes"]
+```
+
+## CakePHP
+
+Over SSH, UpLoy runs Composer and, if `config/Migrations` has files, `bin/cake migrations migrate`. Create `<path>/shared/config/app_local.php` before the first deploy, with `'debug' => false` so that development plugins are not loaded. Point the web server at `<path>/current/webroot`.
+
+## Yii 2
+
+For the basic project template. Over SSH, UpLoy runs Composer and, if `migrations` has files, `php yii migrate`. Point the web server at `<path>/current/web`.
+
+Set `YII_ENV` to `prod` and `YII_DEBUG` to `false` in both `yii` and `web/index.php`. The template ships in development mode, which loads packages that are not installed on a server, and the migration then fails.
+
+## Craft CMS
+
+Over SSH, UpLoy runs Composer and, after the first deploy, `php craft up`. Create `<path>/shared/.env` with your `CRAFT_` settings before the first deploy, run `php craft install` on the server once, and point the web server at `<path>/current/web`. If you upload assets into a folder under `web`, add it to `shared`, and list `.env`, `storage` and `web/cpresources` there too.
+
+## Node.js
+
+For server apps such as Express, NestJS, Next.js or Nuxt. SSH only. UpLoy installs packages on the server with npm, yarn or pnpm, depending on your lock file, and runs `build` there if `package.json` has one.
+
+A process manager must run the app from `<path>/current`. Tell UpLoy how to restart it:
+
+```yaml
+targets:
+  production:
+    host: example.com
+    path: /var/www/app
+    reload: pm2 startOrReload /var/www/app/current/ecosystem.config.js
+```
+
+Put server variables in `<path>/shared/.env`. Your app has to read that file itself, for example with `dotenv`.
 
 ## Vue, React and other built sites
 

@@ -16,7 +16,7 @@ func safetySession(recipe string, t *config.Target) *Session {
 func TestBackupRunsBeforeMigrations(t *testing.T) {
 	s := safetySession("laravel", &config.Target{Path: "/var/www/app"})
 	s.Config.Backup = true
-	list := s.withBackup(recipeCommands(s.Config, t.TempDir()))
+	list := s.withBackup(recipeCommands(s.Config, t.TempDir(), false))
 	if !strings.HasPrefix(list[0].Run, "composer ") || list[1].Run != "back up the database" || !strings.Contains(list[2].Run, "migrate") {
 		t.Fatalf("wrong order: %v", list)
 	}

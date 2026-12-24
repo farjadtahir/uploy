@@ -356,6 +356,11 @@ func (s *Session) sharedScript(p *Plan, id string) string {
 				fmt.Fprintf(b, "mkdir -p %s\n", s.at("shared", rel, d))
 			}
 		}
+		if (s.Config.Recipe == "drupal" && rel == "web/sites/default/files") || (s.Config.Recipe == "cakephp" && rel == "logs") ||
+			(s.Config.Recipe == "yii2" && (rel == "runtime" || rel == "web/assets")) ||
+			(s.Config.Recipe == "craftcms" && (rel == "storage" || rel == "web/cpresources")) {
+			fmt.Fprintf(b, "mkdir -p %s\n", keep)
+		}
 		if rel == "var/log" && s.Config.Recipe == "symfony" {
 			fmt.Fprintf(b, "mkdir -p %s\n", keep)
 		}
@@ -544,7 +549,8 @@ if [ -d "$p" ] && [ -w "$p" ]; then echo writable=1; else echo writable=0; fi
 [ -d "$root" ] && echo exists=1
 command -v php >/dev/null 2>&1 && echo "php=$(php -r 'echo PHP_VERSION;' 2>/dev/null)"
 command -v composer >/dev/null 2>&1 && echo composer=1
-[ -f "$root/shared/.env" ] && echo env=1
+[ -f "$root/shared/` + SettingsFile(s.Config.Recipe) + `" ] && echo env=1
+command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1 && echo "node=$(node -v)"
 [ -d "$root/.uploy/lock" ] && echo "lock=$(cat "$root/.uploy/lock/info" 2>/dev/null)"
 true`
 	out, err := s.Server.Run(ctx, script, nil)
@@ -573,13 +579,19 @@ true`
 		folder += " (will be created)"
 	}
 	add("Deploy folder", v["writable"] == "1", folder, "no write access to "+s.Target.Path)
-	if RecipeSteps(s.Config) && needsEnvFile(s.Config.Recipe) {
+	if s.Config.Recipe == "node" && RecipeSteps(s.Config) {
+		add("Node.js", v["node"] != "", v["node"], "not found on the server")
+		if s.Target.Reload == "" {
+			items = append(items, CheckItem{Name: "Restart", OK: true, Warn: true, Detail: "set reload on this target, or the app keeps running the old version"})
+		}
+	}
+	if file := SettingsFile(s.Config.Recipe); RecipeSteps(s.Config) && file != "" {
 		add("PHP", v["php"] != "", v["php"], "not found on the server")
 		add("Composer", v["composer"] == "1", "found", "not found on the server")
 		if v["env"] == "1" {
-			items = append(items, CheckItem{Name: "Environment file", OK: true, Detail: "shared/.env"})
+			items = append(items, CheckItem{Name: "Settings file", OK: true, Detail: "shared/" + file})
 		} else {
-			items = append(items, CheckItem{Name: "Environment file", OK: true, Warn: true, Detail: "create " + s.Target.Path + "/shared/.env before the first deploy"})
+			items = append(items, CheckItem{Name: "Settings file", OK: true, Warn: true, Detail: "create " + s.Target.Path + "/shared/" + file + " before the first deploy"})
 		}
 	}
 	if info, ok := v["lock"]; ok {

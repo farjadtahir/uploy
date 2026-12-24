@@ -44,23 +44,23 @@ UpLoy is an open source deployment tool for web projects. It shows you exactly w
 
 ## Install
 
-Download the file for your computer from [Releases](https://github.com/farjadtahir/uploy/releases). The examples use version 0.8.0.
+Download the file for your computer from [Releases](https://github.com/farjadtahir/uploy/releases). The examples use version 0.9.0.
 
 | Your computer | Status | File |
 |---|---|---|
-| macOS, Apple silicon | Supported | `uploy_0.8.0_darwin_arm64.tar.gz` |
-| macOS, Intel | Supported | `uploy_0.8.0_darwin_amd64.tar.gz` |
-| Linux, x86 64 bit | Supported | `uploy_0.8.0_linux_amd64.tar.gz` |
-| Linux, ARM 64 bit | Supported | `uploy_0.8.0_linux_arm64.tar.gz` |
+| macOS, Apple silicon | Supported | `uploy_0.9.0_darwin_arm64.tar.gz` |
+| macOS, Intel | Supported | `uploy_0.9.0_darwin_amd64.tar.gz` |
+| Linux, x86 64 bit | Supported | `uploy_0.9.0_linux_amd64.tar.gz` |
+| Linux, ARM 64 bit | Supported | `uploy_0.9.0_linux_arm64.tar.gz` |
 | Windows with WSL | Not yet tested | Use a Linux file |
-| Windows, x86 64 bit | Experimental, not yet tested | `uploy_0.8.0_windows_amd64.tar.gz` |
-| Windows, ARM 64 bit | Experimental, not yet tested | `uploy_0.8.0_windows_arm64.tar.gz` |
+| Windows, x86 64 bit | Experimental, not yet tested | `uploy_0.9.0_windows_amd64.tar.gz` |
+| Windows, ARM 64 bit | Experimental, not yet tested | `uploy_0.9.0_windows_arm64.tar.gz` |
 
 <details open>
 <summary><b>macOS</b></summary>
 
 ```sh
-tar -xzf uploy_0.8.0_darwin_arm64.tar.gz ./uploy
+tar -xzf uploy_0.9.0_darwin_arm64.tar.gz ./uploy
 sudo mv uploy /usr/local/bin/
 ```
 
@@ -72,7 +72,7 @@ The program is not signed. If macOS blocks it, run `xattr -d com.apple.quarantin
 <summary><b>Linux</b></summary>
 
 ```sh
-tar -xzf uploy_0.8.0_linux_amd64.tar.gz ./uploy
+tar -xzf uploy_0.9.0_linux_amd64.tar.gz ./uploy
 sudo mv uploy /usr/local/bin/
 ```
 
@@ -86,7 +86,7 @@ sudo mv uploy /usr/local/bin/
 **Native.** In PowerShell, from your downloads folder:
 
 ```powershell
-tar -xzf uploy_0.8.0_windows_amd64.tar.gz ./uploy.exe
+tar -xzf uploy_0.9.0_windows_amd64.tar.gz ./uploy.exe
 ```
 
 Move `uploy.exe` to a folder on your `PATH`. You also need the OpenSSH client for SSH and SFTP. The Windows program has been built but never run, so try it on a test server first. Keep shell scripts with Unix line endings.
@@ -118,6 +118,11 @@ New here? Follow [Getting started](docs/getting-started.md).
 | **Symfony** | `symfony` | Keeps `.env` and logs. Over SSH also runs Composer and Doctrine migrations. |
 | **CodeIgniter 4** | `codeigniter` | Keeps `.env` and `writable`. Over SSH also runs Composer and migrations. |
 | **WordPress** | `wordpress` | Protects `wp-config.php` and uploads. The WordPress database is not deployed. |
+| **Drupal** | `drupal` | Keeps `settings.php` and uploaded files. Over SSH also runs Composer and Drush database updates. |
+| **CakePHP** | `cakephp` | Keeps `app_local.php` and logs. Over SSH also runs Composer and migrations. |
+| **Yii 2** | `yii2` | Keeps `runtime` and `web/assets`. Over SSH also runs Composer and migrations. |
+| **Craft CMS** | `craftcms` | Keeps `.env` and `storage`. Over SSH also runs Composer and `craft up`. |
+| **Node.js** | `node` | SSH only. Installs packages on the server, builds if there is a build script, then runs your restart command. |
 | **Core PHP** | `php` | Deploys your files. Over SSH runs Composer if there is a `composer.json`. |
 | **Static HTML** | `static` | Deploys your files as they are. |
 | **Vue and React** | `static` | Builds on your computer and uploads only the built folder. |
@@ -141,6 +146,8 @@ New here? Follow [Getting started](docs/getting-started.md).
 
 For production, you can also set `branch`, `require_clean` and `database_backup`, and Laravel queue workers restart by themselves. See [protecting a target](docs/configuration.md#protecting-a-target).
 
+Some frameworks need a setting or two on the server first. See [framework setup](docs/configuration.md).
+
 For Laravel over SSH, create `<path>/shared/.env` before the first deploy and point your web server at `<path>/current/public`. For WordPress, create `<path>/shared/wp-config.php` and point it at `<path>/current`.
 
 ## Configuration
@@ -149,7 +156,7 @@ For Laravel over SSH, create `<path>/shared/.env` before the first deploy and po
 
 ```yaml
 project: shop
-recipe: laravel            # laravel, symfony, codeigniter, wordpress, php or static
+recipe: laravel            # see Supported projects
 exclude: [tests, "*.log"]  # never uploaded
 keep_releases: 5
 hooks:
@@ -279,6 +286,7 @@ See [Security](SECURITY.md) for the limits and how to report a problem.
 ## Testing and limits
 
 * Tested on Linux against local SSH, SFTP, FTP and FTPS servers. Automated SFTP tests also run on macOS.
+* Drupal, CakePHP, Craft CMS and Express apps were deployed, updated and rolled back on a local SSH server. A Yii 2 app was deployed and migrated, but its web pages could not be checked. Next.js and Nuxt have not been deployed.
 * cPanel API support has only been tested against a stand in built from cPanel's documentation.
 * A real WordPress site has been deployed to local test servers. New Laravel, Symfony, CodeIgniter and Vue apps have been deployed to local SSH servers, and Laravel over SFTP too.
 * The CI pipeline steps were run locally, not yet on GitHub or GitLab.

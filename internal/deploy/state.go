@@ -111,7 +111,7 @@ cur=""
 if [ -L "$root/current" ]; then cur=$(basename "$(readlink "$root/current")")
 elif [ -e "$root/current" ]; then cur="!"; fi
 echo "$cur"
-if [ -f "$root/shared/.env" ]; then echo 1; else echo 0; fi
+if [ -f "$root/shared/` + SettingsFile(s.Config.Recipe) + `" ]; then echo 1; else echo 0; fi
 for f in "$root"/.uploy/manifests/*.meta; do
   [ -f "$f" ] && [ -d "$root/releases/$(basename "$f" .meta)" ] && cat "$f"
 done
