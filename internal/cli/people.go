@@ -55,7 +55,11 @@ func (a *app) trustCmd() error {
 		} else if t.PasswordFile != "" {
 			secret = "password from " + t.PasswordFile
 		}
-		rows = append(rows, []string{n, method, ui.Clean(t.Address()), ui.Clean(t.Path), ui.Clean(secret)})
+		server := t.Label()
+		if len(t.Hosts) > 0 {
+			server = strings.Join(t.Hosts, ", ") // every server it may connect to
+		}
+		rows = append(rows, []string{n, method, ui.Clean(server), ui.Clean(t.Path), ui.Clean(secret)})
 	}
 	u.Table([]string{"TARGET", "METHOD", "SERVER", "FOLDER", ""}, rows, nil)
 	u.Println()
@@ -103,6 +107,11 @@ func (a *app) showList(title string, list []string) {
 // showCommands lists every command in the config, so that trusting the file
 // means having seen them all.
 func (a *app) showCommands(c *config.Config) {
+	var hooks []string
+	for _, n := range c.Notify {
+		hooks = append(hooks, webhookShown(n.URL))
+	}
+	a.showList("Messages about deploys are sent to", hooks)
 	for _, hook := range config.HookNames {
 		a.showList(hookTitles[hook], *c.Hooks.List(hook))
 	}

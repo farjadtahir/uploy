@@ -1,6 +1,14 @@
 # Changes
 
-## 0.9.0 (not released)
+## 0.10.0 (not released)
+
+* A target can list several `hosts`. They receive the release first and switch together.
+* `notify` sends a message to Slack or another webhook when a deploy succeeds, fails or is rolled back.
+* SFTP, FTPS and FTP upload four files at a time. Set `parallel` to change it.
+* New `uploy ssh` and `uploy run` commands.
+* New `uploy env` command to list, edit or send the server's settings file.
+
+## 0.9.0
 
 * New recipes: `drupal`, `cakephp`, `yii2`, `craftcms` and `node`.
 * Fixed: with the `symfony` or `codeigniter` recipe, `vendor` was not uploaded over SFTP, FTPS, FTP or cPanel, or with `recipe_steps: false`. The deployed site could not run.

@@ -41,7 +41,7 @@ Over SFTP, FTPS and FTP, the database on the server stays where it is. Create it
 
 Over SSH, UpLoy runs Composer and, if the `migrations` folder has files, Doctrine migrations. It keeps `.env` and `var/log` in `<path>/shared`.
 
-Local `.env` files are never uploaded, so create `<path>/shared/.env` with at least `APP_ENV=prod`, `APP_SECRET` and your `DATABASE_URL`. Point the web server at `<path>/current/public`.
+Local `.env` files are never uploaded, so run `uploy env edit <target>` and give at least `APP_ENV=prod`, `APP_SECRET` and your `DATABASE_URL`. Point the web server at `<path>/current/public`.
 
 A SQLite database inside `var` would be lost on the next deploy. UpLoy stops the deploy and asks you to give a full path under `shared` instead.
 
@@ -49,7 +49,7 @@ A SQLite database inside `var` would be lost on the next deploy. UpLoy stops the
 
 This is for CodeIgniter 4. Over SSH, UpLoy runs Composer and, if there are migrations, `spark migrate`. It keeps `.env` and `writable` in `<path>/shared`, so uploads, logs and SQLite databases stay.
 
-Create `<path>/shared/.env` with `CI_ENVIRONMENT = production`, and point the web server at `<path>/current/public`. The web server user must be able to write to `shared/writable`.
+Run `uploy env edit <target>`, set `CI_ENVIRONMENT = production`, and point the web server at `<path>/current/public`. The web server user must be able to write to `shared/writable`.
 
 ## Drupal
 
@@ -74,7 +74,7 @@ Set `YII_ENV` to `prod` and `YII_DEBUG` to `false` in both `yii` and `web/index.
 
 ## Craft CMS
 
-Over SSH, UpLoy runs Composer and, after the first deploy, `php craft up`. Create `<path>/shared/.env` with your `CRAFT_` settings before the first deploy, run `php craft install` on the server once, and point the web server at `<path>/current/web`. If you upload assets into a folder under `web`, add it to `shared`, and list `.env`, `storage` and `web/cpresources` there too.
+Over SSH, UpLoy runs Composer and, after the first deploy, `php craft up`. Add your `CRAFT_` settings with `uploy env edit <target>` before the first deploy, run `php craft install` on the server once, and point the web server at `<path>/current/web`. If you upload assets into a folder under `web`, add it to `shared`, and list `.env`, `storage` and `web/cpresources` there too.
 
 ## Node.js
 
@@ -262,3 +262,70 @@ targets:
 ```
 
 Server hooks need SSH. For an SFTP or FTP target, turn shared server hooks off with empty lists.
+
+## Several servers
+
+One target can cover several servers that run the same site. It needs SSH.
+
+```yaml
+targets:
+  production:
+    hosts:
+      - web1.example.com
+      - deploy@web2.example.com
+    user: deploy                 # used where an entry names no user
+    path: /var/www/shop
+    health_check: https://shop.example.com
+```
+
+* Every server builds its release before any of them switches. If one fails, none is switched.
+* If a switch fails part way, the servers that had already switched go back.
+* Database migrations and the database backup run on the first server only, after everything else has worked on the others. Your own hooks run on every server.
+* The health check runs once, after all have switched. Point it at your load balancer.
+* `uploy rollback` returns all of them to the same release.
+* The servers must share the path. Sessions, uploads and caches that visitors need on every server must be somewhere they all reach.
+
+This is not a zero downtime rollout: the servers switch one after another, so for a moment they can serve different releases.
+
+## Notifications
+
+```yaml
+notify:
+  - url: ${SLACK_WEBHOOK_URL}
+  - url: ${OPS_WEBHOOK_URL}
+    on: [failure, rollback]      # success, failure, rollback; all when left out
+    targets: [production]        # all when left out
+```
+
+UpLoy sends a `POST` with JSON. Slack and Mattermost incoming webhooks show the `text` field. The other fields are `event`, `project`, `target`, `release` and `by`. Discord needs its Slack compatible address, ending in `/slack`.
+
+The address is a secret, so keep it in an environment variable. It must use `https`, except on your own computer. Server output is never sent. If a message cannot be sent you get a warning, and the deploy still counts.
+
+## Faster uploads
+
+SFTP, FTPS and FTP send four files at a time. Change it per target with `parallel`, from 1 to 10. If the host allows fewer logins, UpLoy uses the ones it gets. cPanel sends one at a time unless you set `parallel`. Over SSH, changes already travel as one compressed stream.
+
+## Commands on the server
+
+```sh
+uploy ssh staging                        # a shell in the live release
+uploy run staging -- php artisan about   # one command
+uploy run staging "tail -n 50 storage/logs/laravel.log"
+```
+
+Put `--` before the command, so that its options are not read as UpLoy's. Quote the whole line to use pipes. With several servers, `run` goes to all of them and `ssh` to the first; pick one with `--host`. A protected target asks you to type its name. These need SSH and are not offered to AI assistants.
+
+## Settings file
+
+```sh
+uploy env staging                  # the names of the settings, never their values
+uploy env edit staging             # open the file in $EDITOR and save it back
+uploy env push staging prod.env    # replace it with a file from this computer
+```
+
+The file is `shared/.env`, or the one your recipe uses, such as `wp-config.php`. On hosts that only move files it is the file in the site folder. For other recipes, list `.env` under `shared`.
+
+* Over SSH the last five earlier versions are kept in `.uploy/settings`. Other methods keep none.
+* A new file over SSH can be read by the deploy user and its group. If the web server runs as someone else, change its permissions once; later saves keep them.
+* For Laravel, the configuration cache is rebuilt after saving, and workers are restarted.
+* `edit` keeps a temporary copy on your computer only while it works. If saving fails, it tells you where that copy is.

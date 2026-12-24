@@ -44,7 +44,7 @@ UpLoy detects the framework and asks for the server, folder and connection type.
 
 | Project | Before the first deploy |
 |---|---|
-| Laravel over SSH | Create `<folder>/shared/.env`. If you use SQLite, [read this](configuration.md#laravel-and-sqlite). Point the web server at `<folder>/current/public`. Install PHP and Composer. |
+| Laravel over SSH | Run `uploy env edit <target>` to create the settings file. If you use SQLite, [read this](configuration.md#laravel-and-sqlite). Point the web server at `<folder>/current/public`. Install PHP and Composer. |
 | WordPress over SSH | Create `<folder>/shared/wp-config.php`. Point the web server at `<folder>/current`. |
 | Shared hosting | Make sure `.env` or `wp-config.php` is already on the server. |
 

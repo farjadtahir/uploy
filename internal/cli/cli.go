@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -65,6 +66,9 @@ func init() {
 		{"deploy", "<target>", "Deploy, after you approve the plan", (*app).deployCmd},
 		{"rollback", "<target>", "Go back to the previous release", (*app).rollbackCmd},
 		{"releases", "<target>", "Show what was deployed, and by whom", (*app).releasesCmd},
+		{"env", "[edit|push] <target>", "Manage the server's settings file", (*app).envCmd},
+		{"ssh", "<target>", "Open a shell in the live release", (*app).sshCmd},
+		{"run", "<target> -- <command>", "Run a command on the server", (*app).runCmd},
 		{"unlock", "<target>", "Clear a lock left by an interrupted deploy", (*app).unlockCmd},
 		{"ci", "github | gitlab <target>", "Write a deploy pipeline", (*app).ciCmd},
 		{"ui", "", "Open a view only dashboard", (*app).uiCmd},
@@ -90,6 +94,11 @@ func parse(args []string) (options, []string, error) {
 		"rollback-on-failure": &o.autoRollback, "help": &o.help, "h": &o.help, "version": &o.version, "no-open": &o.noOpen} {
 		fs.BoolVar(p, name, false, "")
 	}
+	// Everything after -- belongs to the command being run, flags included.
+	var rest []string
+	if i := slices.Index(args, "--"); i >= 0 {
+		args, rest = args[:i], args[i+1:]
+	}
 	// Flags are accepted before, between and after words.
 	var words []string
 	for {
@@ -97,7 +106,7 @@ func parse(args []string) (options, []string, error) {
 			return o, words, err
 		}
 		if fs.NArg() == 0 {
-			return o, words, nil
+			return o, append(words, rest...), nil
 		}
 		words = append(words, fs.Arg(0))
 		args = fs.Args()[1:]
@@ -230,7 +239,7 @@ func (a *app) targetArg(c *config.Config, command string) (string, error) {
 	}
 	var opts []ui.Option
 	for _, n := range names {
-		opts = append(opts, ui.Option{Value: n, Label: n, Note: c.Targets[n].Host})
+		opts = append(opts, ui.Option{Value: n, Label: n, Note: c.Targets[n].Label()})
 	}
 	name, err := a.ui.Select("Which target?", opts, 0)
 	a.args = []string{name}
@@ -283,6 +292,7 @@ func (a *app) help() {
 		{"--plan <id>", "Deploy only if the plan is still the same"},
 		{"--rollback-on-failure", "Roll back if the health check fails"},
 		{"--no-build", "Skip local build hooks"},
+		{"--host <server>", "Pick one server for ssh or run"},
 		{"--json", "Machine readable output"},
 		{"--quiet, -q", "Errors only"},
 		{"--no-color", "Plain output (NO_COLOR also works)"},

@@ -32,7 +32,7 @@ func (a *app) validateCmd() error {
 			if method == "" {
 				method = "ssh"
 			}
-			r.Detail = method + "  " + t.Address() + ":" + t.Path
+			r.Detail = method + "  " + t.Label() + ":" + t.Path
 			if v := t.PasswordEnv; v != "" && os.Getenv(v) == "" {
 				r.Detail += "  (" + v + " is not set in this terminal)"
 			}

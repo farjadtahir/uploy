@@ -13,7 +13,7 @@ import (
 )
 
 // latestRelease is what a development build writes into a pipeline.
-const latestRelease = "0.9.0"
+const latestRelease = "0.10.0"
 
 var (
 	releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
@@ -47,8 +47,15 @@ func newPipeline(c *config.Config, dir, name, version string) (*pipeline, error)
 		}
 		p.password = t.PasswordEnv
 	}
-	for _, field := range []string{t.Host, t.User, t.Path, t.IdentityFile, t.HealthCheck, t.StatePath} {
+	for _, field := range append([]string{t.Host, t.User, t.Path, t.IdentityFile, t.HealthCheck, t.StatePath}, t.Hosts...) {
 		for _, m := range configVariable.FindAllStringSubmatch(field, -1) {
+			if !slices.Contains(p.variables, m[1]) {
+				p.variables = append(p.variables, m[1])
+			}
+		}
+	}
+	for _, n := range c.Notify {
+		for _, m := range configVariable.FindAllStringSubmatch(n.URL, -1) {
 			if !slices.Contains(p.variables, m[1]) {
 				p.variables = append(p.variables, m[1])
 			}
@@ -209,7 +216,7 @@ func (p *pipeline) secrets() [][2]string {
 	if p.ssh {
 		rows = append(rows,
 			[2]string{"SSH_PRIVATE_KEY", "a key made only for deploys"},
-			[2]string{"SSH_KNOWN_HOSTS", "the output of ssh-keyscan for your server, after you check it"})
+			[2]string{"SSH_KNOWN_HOSTS", "the output of ssh-keyscan for every server, after you check it"})
 	}
 	if p.password != "" {
 		rows = append(rows, [2]string{p.password, "the FTP password or cPanel API token"})

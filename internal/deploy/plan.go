@@ -23,6 +23,8 @@ type Command struct {
 	Source string `json:"source"` // "recipe" or "hook"
 	// A failure of an optional step is a warning: the site is already live.
 	Optional bool `json:"optional,omitempty"`
+	// Once runs on the first server only: it changes a database they share.
+	Once bool `json:"first_server_only,omitempty"`
 
 	script string // what actually runs, when Run is only a description
 }
@@ -62,6 +64,10 @@ type Plan struct {
 	FilesOnly      bool         `json:"files_only,omitempty"`
 	Partial        bool         `json:"unfinished_deploy,omitempty"`
 	Blocked        []string     `json:"blocked,omitempty"` // rules of the target that are not met
+
+	// Servers is filled in when the target has several hosts.
+	Servers []ServerPlan `json:"servers,omitempty"`
+	others  []*Plan
 
 	manifest project.Manifest
 	shared   []string
@@ -204,7 +210,8 @@ func recipeCommands(c *config.Config, dir string, live bool) []Command {
 	}
 	out := make([]Command, len(run))
 	for i, r := range run {
-		out[i] = Command{Run: r, Source: "recipe"}
+		once := strings.Contains(r, "migrat") || strings.Contains(r, "updatedb") || strings.Contains(r, "craft up")
+		out[i] = Command{Run: r, Source: "recipe", Once: once}
 	}
 	return out
 }
@@ -251,7 +258,7 @@ func (s *Session) withBackup(list []Command) []Command {
 		return list
 	}
 	// The script confirms success in a marker file; see backup.php.
-	backup := Command{Run: "back up the database", Source: "recipe",
+	backup := Command{Run: "back up the database", Source: "recipe", Once: true,
 		script: "ok=$(mktemp) || exit 1\n" +
 			"UPLOY_OK=\"$ok\" UPLOY_RECIPE=" + remote.Quote(s.Config.Recipe) + " UPLOY_BACKUPS=" + s.at("backups") +
 			" UPLOY_KEEP=" + strconv.Itoa(s.Config.Keep()) + " php >&2 <<'UPLOY_PHP'\n" + backupScript + "UPLOY_PHP\n" +
@@ -321,8 +328,8 @@ func Scan(c *config.Config, dir string) (*project.Result, error) {
 	return project.Scan(root, project.NewExcluder(c.Recipe, exclude, Shared(c)))
 }
 
-// NewPlan compares the local project with the server.
-func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan {
+// newPlan compares the local project with one server.
+func (s *Session) newPlan(dir string, local *project.Result, state *State) *Plan {
 	c := s.Effective()
 	own := s.Hooks()
 	p := &Plan{
@@ -373,7 +380,7 @@ func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan
 	// The ID covers everything an approval is meant to cover.
 	blob, _ := json.Marshal([]any{p.Target, p.Server, s.Target.Port, p.Method, s.Target.StatePath, p.Path, p.Previous, p.Commit,
 		p.manifest, p.shared, p.BeforeActivate, p.AfterActivate, p.HealthCheck,
-		p.BeforeDeploy, p.DeployFailed, p.AfterRollback, p.LocalAfter})
+		p.BeforeDeploy, p.DeployFailed, p.AfterRollback, p.LocalAfter, s.Target.Hosts})
 	sum := sha256.Sum256(blob)
 	p.ID = hex.EncodeToString(sum[:6])
 	return p

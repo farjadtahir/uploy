@@ -182,7 +182,7 @@ func (a *app) targetTable(c *config.Config) {
 		if t.NeedsTypedApproval() {
 			approval = "protected"
 		}
-		rows = append(rows, []string{n, t.Address(), t.Path, approval})
+		rows = append(rows, []string{n, t.Label(), t.Path, approval})
 	}
 	a.ui.Table([]string{"TARGET", "SERVER", "FOLDER", ""}, rows, func(_, col int, s string) string {
 		switch col {

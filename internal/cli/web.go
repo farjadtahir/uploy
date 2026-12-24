@@ -157,7 +157,7 @@ func (d *dashboard) project(string) (any, error) {
 		if method == "" {
 			method = "ssh"
 		}
-		targets = append(targets, map[string]any{"name": name, "method": method, "server": t.Address(),
+		targets = append(targets, map[string]any{"name": name, "method": method, "server": t.Label(),
 			"path": t.Path, "protected": t.NeedsTypedApproval()})
 	}
 	return map[string]any{"project": c.Project, "recipe": c.Recipe, "version": Version,

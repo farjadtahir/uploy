@@ -47,6 +47,21 @@ func (s Server) Args() []string {
 	return append(args, "--", dest)
 }
 
+// ShellArgs is Args for a person at a terminal, who may be asked for a key's
+// passphrase.
+func (s Server) ShellArgs() []string {
+	args := []string{"-t"}
+	all := s.Args()
+	for i := 0; i < len(all); i++ {
+		if all[i] == "-o" && i+1 < len(all) && all[i+1] == "BatchMode=yes" {
+			i++
+			continue
+		}
+		args = append(args, all[i])
+	}
+	return args
+}
+
 // controlDir is a private folder for the shared connection socket.
 func controlDir() string {
 	if runtime.GOOS == "windows" {

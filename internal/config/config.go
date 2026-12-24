@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -29,6 +30,7 @@ type Config struct {
 	Shared       []string           `yaml:"shared,omitempty"`
 	RecipeSteps  *bool              `yaml:"recipe_steps,omitempty"`
 	Hooks        Hooks              `yaml:"hooks,omitempty"`
+	Notify       []Notify           `yaml:"notify,omitempty"`
 	Targets      map[string]*Target `yaml:"targets"`
 
 	comments yaml.CommentMap
@@ -87,21 +89,53 @@ func (c *Config) HooksFor(t *Target) Hooks {
 	return out
 }
 
+// Notify sends a message to a webhook, such as a Slack incoming webhook.
+type Notify struct {
+	URL     string   `yaml:"url"`               // may use ${VARIABLES}
+	On      []string `yaml:"on,omitempty"`      // success, failure, rollback; all when empty
+	Targets []string `yaml:"targets,omitempty"` // all when empty
+}
+
+// Events are what a notification can report.
+var Events = []string{"success", "failure", "rollback"}
+
+// ValidWebhook requires https, except for a service on this computer.
+func ValidWebhook(s string) error {
+	u, err := url.Parse(s)
+	local := err == nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
+	if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && local)) {
+		return errors.New("a webhook address must start with https://")
+	}
+	return nil
+}
+
+// SplitHost separates the optional user from an entry in hosts.
+func SplitHost(entry, user string) (string, string) {
+	if at := strings.LastIndex(entry, "@"); at >= 0 {
+		return entry[:at], entry[at+1:]
+	}
+	return user, entry
+}
+
 // Target is one place to deploy to.
 type Target struct {
-	Method       string `yaml:"method,omitempty"` // ssh (default), sftp, ftp, ftps or cpanel
-	Host         string `yaml:"host"`
-	User         string `yaml:"user,omitempty"`
-	Port         int    `yaml:"port,omitempty"`
-	Path         string `yaml:"path"`
-	IdentityFile string `yaml:"identity_file,omitempty"`
-	Approval     string `yaml:"approval,omitempty"`
-	HealthCheck  string `yaml:"health_check,omitempty"`
-	StatePath    string `yaml:"state_path,omitempty"`      // files-only methods
-	PasswordEnv  string `yaml:"password_env,omitempty"`    // ftp, ftps and cpanel (the API token)
-	PasswordFile string `yaml:"password_file,omitempty"`   // ftp, ftps and cpanel
-	AllowPlain   bool   `yaml:"allow_plaintext,omitempty"` // required for ftp
-	Reload       string `yaml:"reload,omitempty"`          // run after the live release changes
+	Method string `yaml:"method,omitempty"` // ssh (default), sftp, ftp, ftps or cpanel
+	Host   string `yaml:"host,omitempty"`
+	// Hosts lists several servers that get the same release, over ssh only.
+	// The first one also runs database migrations.
+	Hosts        []string `yaml:"hosts,omitempty"`
+	Parallel     int      `yaml:"parallel,omitempty"` // connections when moving files
+	User         string   `yaml:"user,omitempty"`
+	Port         int      `yaml:"port,omitempty"`
+	Path         string   `yaml:"path"`
+	IdentityFile string   `yaml:"identity_file,omitempty"`
+	Approval     string   `yaml:"approval,omitempty"`
+	HealthCheck  string   `yaml:"health_check,omitempty"`
+	StatePath    string   `yaml:"state_path,omitempty"`      // files-only methods
+	PasswordEnv  string   `yaml:"password_env,omitempty"`    // ftp, ftps and cpanel (the API token)
+	PasswordFile string   `yaml:"password_file,omitempty"`   // ftp, ftps and cpanel
+	AllowPlain   bool     `yaml:"allow_plaintext,omitempty"` // required for ftp
+	Reload       string   `yaml:"reload,omitempty"`          // run after the live release changes
 	// Hooks replaces shared hooks, by name, for this target only.
 	Hooks        map[string][]string `yaml:"hooks,omitempty"`
 	Branch       string              `yaml:"branch,omitempty"`        // deploy only from this branch
@@ -111,6 +145,21 @@ type Target struct {
 // FilesOnly reports whether the host can move files but not run commands.
 func (t *Target) FilesOnly() bool {
 	return t.Method == "sftp" || t.Method == "ftp" || t.Method == "ftps" || t.Method == "cpanel"
+}
+
+// Label is Address for lists: it says how many more servers there are.
+func (t *Target) Label() string {
+	if len(t.Hosts) == 0 {
+		return t.Address()
+	}
+	user, host := SplitHost(t.Hosts[0], t.User)
+	if user != "" {
+		host = user + "@" + host
+	}
+	if len(t.Hosts) > 1 {
+		host += fmt.Sprintf(" +%d more", len(t.Hosts)-1)
+	}
+	return host
 }
 
 // NeedsTypedApproval reports whether the target name must be typed to deploy.
@@ -259,6 +308,23 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("exclude pattern %q is not valid", e)
 		}
 	}
+	for i, n := range c.Notify {
+		if !strings.Contains(n.URL, "${") {
+			if err := ValidWebhook(n.URL); err != nil {
+				return fmt.Errorf("notify %d: %w", i+1, err)
+			}
+		}
+		for _, on := range n.On {
+			if !slices.Contains(Events, on) {
+				return fmt.Errorf("notify %d: %q is not an event; use %s", i+1, on, strings.Join(Events, ", "))
+			}
+		}
+		for _, target := range n.Targets {
+			if _, ok := c.Targets[target]; !ok {
+				return fmt.Errorf("notify %d: there is no target called %q", i+1, target)
+			}
+		}
+	}
 	for _, name := range c.TargetNames() {
 		t := c.Targets[name]
 		if t == nil {
@@ -275,6 +341,17 @@ func (c *Config) Validate() error {
 			}
 		default:
 			return fmt.Errorf("target %s: method must be ssh, sftp, ftps, ftp or cpanel", name)
+		}
+		if len(t.Hosts) > 0 {
+			if t.Host != "" {
+				return fmt.Errorf("target %s: use host or hosts, not both", name)
+			}
+			if t.FilesOnly() {
+				return fmt.Errorf("target %s: several hosts need ssh", name)
+			}
+		}
+		if t.Parallel < 0 || t.Parallel > 10 {
+			return fmt.Errorf("target %s: parallel must be between 1 and 10", name)
 		}
 		for hook := range t.Hooks {
 			if (&Hooks{}).List(hook) == nil {
@@ -323,8 +400,13 @@ func (c *Config) Resolve(name string) (*Target, error) {
 		return nil, fmt.Errorf("there is no target called %q; you have: %s", name, strings.Join(c.TargetNames(), ", "))
 	}
 	t := *original
+	t.Hosts = slices.Clone(original.Hosts)
 	var missing []string
-	for _, field := range []*string{&t.Host, &t.User, &t.Path, &t.IdentityFile, &t.HealthCheck, &t.StatePath} {
+	fields := []*string{&t.Host, &t.User, &t.Path, &t.IdentityFile, &t.HealthCheck, &t.StatePath}
+	for i := range t.Hosts {
+		fields = append(fields, &t.Hosts[i])
+	}
+	for _, field := range fields {
 		*field = envPattern.ReplaceAllStringFunc(*field, func(m string) string {
 			key := envPattern.FindStringSubmatch(m)[1]
 			v, ok := os.LookupEnv(key)
@@ -336,6 +418,21 @@ func (c *Config) Resolve(name string) (*Target, error) {
 	}
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("set these environment variables first: %s", strings.Join(missing, ", "))
+	}
+	if len(t.Hosts) > 0 {
+		seen := map[string]bool{}
+		for _, entry := range t.Hosts {
+			user, host := SplitHost(entry, t.User)
+			if ValidHost(host) != nil || ValidUser(user) != nil {
+				return nil, fmt.Errorf("target %s, hosts: %q is not a host or user@host", name, entry)
+			}
+			if seen[user+"@"+host] {
+				return nil, fmt.Errorf("target %s, hosts: %q is listed twice", name, entry)
+			}
+			seen[user+"@"+host] = true
+		}
+		// The first server stands for the target where one name is needed.
+		t.User, t.Host = SplitHost(t.Hosts[0], t.User)
 	}
 	for label, err := range map[string]error{"host": ValidHost(t.Host), "user": userError(&t), "path": pathError(&t), "health_check": ValidURL(t.HealthCheck)} {
 		if err != nil {

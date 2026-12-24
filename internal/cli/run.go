@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path"
 	"runtime"
 	"slices"
 	"strings"
@@ -103,6 +102,21 @@ const shortList = 8
 func (a *app) showPlan(p *deploy.Plan) {
 	u := a.ui
 	u.Println()
+	if len(p.Servers) > 0 {
+		u.Section(fmt.Sprintf("%d servers, switched together", len(p.Servers)))
+		for i, s := range p.Servers {
+			note := ""
+			if i == 0 {
+				note = "  also runs migrations; files listed below"
+			}
+			live := s.Previous
+			if live == "" {
+				live = "first deploy"
+			}
+			u.Printf("    %s  %s%s\n", ui.Clean(s.Server), u.Dim(fmt.Sprintf("%s  +%d ~%d -%d", live, s.Added, s.Changed, s.Removed)), u.Dim(note))
+		}
+		u.Println()
+	}
 	d := p.Changes
 	if d.Empty() {
 		u.Println("  " + u.Bold("No file changes") + u.Dim(" since the live release"))
@@ -188,7 +202,11 @@ func (a *app) showPlan(p *deploy.Plan) {
 	}
 	if p.Partial {
 		u.Println()
-		u.Warn("The last deploy stopped half way. This one finishes the job.")
+		if len(p.Servers) > 0 {
+			u.Warn("The servers are not on the same release, or an earlier deploy stopped. This one brings them together.")
+		} else {
+			u.Warn("The last deploy stopped half way. This one finishes the job.")
+		}
 	}
 	if p.FilesOnly {
 		u.Println()
@@ -325,12 +343,11 @@ func (a *app) deployCmd() error {
 		return blocked(p)
 	}
 	if p.MissingEnv {
-		file := p.Path + "/shared/" + p.SettingsFile
-		return fail(fmt.Sprintf("Create it, then deploy again:\nssh %s 'mkdir -p %s && nano %s'", p.Server, path.Dir(file), file),
-			"the server has no %s yet, so nothing was deployed", path.Base(file))
+		return fail("Create it, then deploy again: uploy env edit "+s.Name,
+			"the server has no %s yet, so nothing was deployed", p.SettingsFile)
 	}
 	// Nothing to send and nothing to run.
-	if p.Previous != "" && !p.Partial && p.Changes.Empty() && len(p.BeforeActivate) == 0 && !slices.ContainsFunc(p.AfterActivate, required) {
+	if p.UpToDate() {
 		u.Success("Already up to date")
 		u.Println()
 		if a.o.json {
@@ -353,13 +370,15 @@ func (a *app) deployCmd() error {
 	if err != nil {
 		return err
 	}
-	if state.Current != p.Previous {
+	if s.Moved(state, p) {
 		return fail("Run the deploy again to see a fresh plan.", "someone else deployed while you were deciding, so nothing was changed")
 	}
 	release, err := s.Apply(a.ctx, p, &reporter{u: u})
 	a.showWarnings(s)
 	if err != nil {
 		a.record("deploy", s.Name, p.ID, "failed: "+firstLine(err.Error()))
+		a.notify(c, s, "failure", "", reason(err))
+		a.showWarnings(s)
 		return err
 	}
 	a.record("deploy", s.Name, release, "ok")
@@ -370,12 +389,13 @@ func (a *app) deployCmd() error {
 		status, err := deploy.Healthy(a.ctx, p.HealthCheck)
 		if err != nil {
 			step.Fail()
-			return a.unhealthy(s, release, p.Previous, err)
+			return a.unhealthy(c, s, release, p.Previous, err)
 		}
 		step.Done(status)
 		healthy = status
 	}
 	a.afterLocal(s, p, release)
+	a.notify(c, s, "success", release, "")
 	a.showWarnings(s)
 	took := time.Since(start).Round(100 * time.Millisecond)
 	if a.o.json {
@@ -391,8 +411,10 @@ func (a *app) deployCmd() error {
 	return nil
 }
 
-func (a *app) unhealthy(s *deploy.Session, release, previous string, cause error) error {
+func (a *app) unhealthy(c *config.Config, s *deploy.Session, release, previous string, cause error) error {
 	u := a.ui
+	a.notify(c, s, "failure", release, "the health check did not pass")
+	a.showWarnings(s)
 	if previous == "" {
 		return fail("This is the first release, so there is nothing to go back to.",
 			"release %s is live but the health check failed\n%v", release, cause)
@@ -414,6 +436,9 @@ func (a *app) unhealthy(s *deploy.Session, release, previous string, cause error
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	err := s.Rollback(ctx, previous)
+	if err == nil {
+		a.notify(c, s, "rollback", previous, "")
+	}
 	a.showWarnings(s)
 	if err != nil {
 		return fail("Run it again with: uploy rollback "+s.Name, "the rollback failed, %s is still live\n%v", release, err)
@@ -423,7 +448,7 @@ func (a *app) unhealthy(s *deploy.Session, release, previous string, cause error
 }
 
 func (a *app) rollbackCmd() error {
-	_, s, err := a.session("rollback")
+	c, s, err := a.session("rollback")
 	if err != nil {
 		return err
 	}
@@ -439,6 +464,9 @@ func (a *app) rollbackCmd() error {
 		return err
 	}
 	step.Done("")
+	if len(state.Differ) > 0 {
+		u.Warn(ui.Clean(strings.Join(state.Differ, ", ")) + " is on another release than the first server")
+	}
 	current, ok := state.Find(state.Current)
 	id := a.o.to
 	if id == "" && state.Partial && ok {
@@ -485,8 +513,9 @@ func (a *app) rollbackCmd() error {
 		return err
 	}
 	step.Done("")
-	a.showWarnings(s)
 	a.record("rollback", s.Name, id, "ok")
+	a.notify(c, s, "rollback", id, "")
+	a.showWarnings(s)
 	if s.Target.HealthCheck != "" {
 		step = u.Step("Checking " + s.Target.HealthCheck)
 		status, err := deploy.Healthy(a.ctx, s.Target.HealthCheck)
@@ -504,9 +533,6 @@ func (a *app) rollbackCmd() error {
 	}
 	return nil
 }
-
-// required reports whether a command is a reason to deploy on its own.
-func required(c deploy.Command) bool { return !c.Optional }
 
 func blocked(p *deploy.Plan) error {
 	return fail("Switch branch or commit your work, or change the rules for "+p.Target+" in uploy.yaml.",
@@ -561,6 +587,10 @@ func (a *app) releasesCmd() error {
 	}
 	if a.o.json {
 		return a.emit(append([]deploy.Release{}, state.Releases...))
+	}
+	if len(state.Differ) > 0 {
+		u.Warn(ui.Clean(strings.Join(state.Differ, ", ")) + " is on another release than the first server")
+		u.Println()
 	}
 	if len(state.Releases) == 0 {
 		u.Println("  Nothing has been deployed yet.")

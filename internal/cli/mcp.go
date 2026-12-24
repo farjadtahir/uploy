@@ -236,6 +236,9 @@ func (a *app) toolInspect(map[string]string) (any, error) {
 		}
 		// Values are shown as written, so environment variables stay hidden.
 		targets[name] = map[string]any{"method": method, "host": t.Host, "path": t.Path, "protected": t.NeedsTypedApproval()}
+		if len(t.Hosts) > 0 {
+			targets[name] = map[string]any{"method": method, "hosts": t.Hosts, "path": t.Path, "protected": t.NeedsTypedApproval()}
+		}
 	}
 	out["config_exists"], out["project"], out["type"], out["targets"] = true, c.Project, c.Recipe, targets
 	out["trusted"] = guard.Trusted(a.o.config)
@@ -268,7 +271,7 @@ func summary(p *deploy.Plan, c *config.Config) map[string]any {
 		"added_count": len(p.Changes.Added), "changed_count": len(p.Changes.Changed), "removed_count": len(p.Changes.Removed),
 		"added": cut(p.Changes.Added), "changed": cut(p.Changes.Changed), "removed": cut(p.Changes.Removed),
 		"upload_bytes": p.UploadBytes, "server_commands_before_switch": p.BeforeActivate, "server_commands_after_switch": p.AfterActivate, "blocked": p.Blocked,
-		"kept_local": cut(p.Secrets), "environment_file_missing": p.MissingEnv, "unfinished_earlier_deploy": p.Partial,
+		"servers": p.Servers, "kept_local": cut(p.Secrets), "environment_file_missing": p.MissingEnv, "unfinished_earlier_deploy": p.Partial,
 	}
 	if len(p.BeforeDeploy) > 0 {
 		out["server_commands_before_deploy"] = p.BeforeDeploy
@@ -354,7 +357,7 @@ func (a *app) toolDeploy(args map[string]string) (any, error) {
 			"the project or server changed after the approval, so nothing was deployed")
 	}
 	if p.MissingEnv {
-		return nil, fail("A person must create it first.", "the server has no environment file")
+		return nil, fail("A person must create it first, with: uploy env edit "+s.Name, "the server has no environment file")
 	}
 	unlock, err := s.Lock(a.ctx)
 	if err != nil {
@@ -365,11 +368,12 @@ func (a *app) toolDeploy(args map[string]string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if state.Current != p.Previous {
+	if s.Moved(state, p) {
 		return nil, fail("Make a new plan.", "someone else deployed in the meantime, so nothing was changed")
 	}
 	release, err := s.Apply(a.ctx, p, silent{})
 	if err != nil {
+		a.notify(c, s, "failure", "", reason(err))
 		return nil, err
 	}
 	out := map[string]any{"deployed": true, "release": release, "previous": p.Previous}
@@ -379,6 +383,7 @@ func (a *app) toolDeploy(args map[string]string) (any, error) {
 	if p.HealthCheck != "" {
 		status, err := deploy.Healthy(a.ctx, p.HealthCheck)
 		if err != nil {
+			a.notify(c, s, "failure", release, "the health check did not pass")
 			if p.Previous == "" {
 				return nil, fail("Check the site.", "release %s is live but the health check failed: %v", release, err)
 			}
@@ -387,11 +392,13 @@ func (a *app) toolDeploy(args map[string]string) (any, error) {
 			if rerr := s.Rollback(ctx, p.Previous); rerr != nil {
 				return nil, fail("A person should roll back now.", "release %s is live, its health check failed and the rollback failed: %v", release, rerr)
 			}
+			a.notify(c, s, "rollback", p.Previous, "")
 			return nil, fail("Database changes, if any, were not reversed.", "the health check failed, so the deploy was rolled back to %s: %v", p.Previous, err)
 		}
 		out["health"] = status
 	}
 	a.afterLocal(s, p, release)
+	a.notify(c, s, "success", release, "")
 	if len(s.Warnings) > 0 {
 		out["warnings"] = s.Warnings
 	}
@@ -421,7 +428,7 @@ func rollbackTarget(st *deploy.State, to string) (deploy.Release, error) {
 }
 
 func (a *app) toolRollback(args map[string]string) (any, error) {
-	_, s, err := a.trusted(args["target"])
+	c, s, err := a.trusted(args["target"])
 	if err != nil {
 		return nil, err
 	}
@@ -457,6 +464,7 @@ func (a *app) toolRollback(args map[string]string) (any, error) {
 	if err := s.Rollback(a.ctx, approval.To); err != nil {
 		return nil, err
 	}
+	a.notify(c, s, "rollback", approval.To, "")
 	out := map[string]any{"rolled_back_to": approval.To, "from": st.Current}
 	if len(s.Warnings) > 0 {
 		out["warnings"] = s.Warnings

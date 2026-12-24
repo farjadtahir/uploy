@@ -30,6 +30,8 @@ UpLoy is an open source deployment tool for web projects. It shows you exactly w
 | **Plan before apply** | See every added, changed and removed file, and every server command. |
 | **Safe releases** | Over SSH the live site switches in one step. |
 | **Rollback** | Return to an earlier release with one command. |
+| **Several servers** | Deploy to all of them and switch them together. |
+| **Notifications** | Tell Slack or your own webhook what happened. |
 | **Secrets stay home** | `.env` files, keys and certificates are never uploaded. |
 | **Protected targets** | Require a typed confirmation for production. |
 | **AI ready** | Assistants can plan and request a deploy. You approve it. |
@@ -44,23 +46,23 @@ UpLoy is an open source deployment tool for web projects. It shows you exactly w
 
 ## Install
 
-Download the file for your computer from [Releases](https://github.com/farjadtahir/uploy/releases). The examples use version 0.9.0.
+Download the file for your computer from [Releases](https://github.com/farjadtahir/uploy/releases). The examples use version 0.10.0.
 
 | Your computer | Status | File |
 |---|---|---|
-| macOS, Apple silicon | Supported | `uploy_0.9.0_darwin_arm64.tar.gz` |
-| macOS, Intel | Supported | `uploy_0.9.0_darwin_amd64.tar.gz` |
-| Linux, x86 64 bit | Supported | `uploy_0.9.0_linux_amd64.tar.gz` |
-| Linux, ARM 64 bit | Supported | `uploy_0.9.0_linux_arm64.tar.gz` |
+| macOS, Apple silicon | Supported | `uploy_0.10.0_darwin_arm64.tar.gz` |
+| macOS, Intel | Supported | `uploy_0.10.0_darwin_amd64.tar.gz` |
+| Linux, x86 64 bit | Supported | `uploy_0.10.0_linux_amd64.tar.gz` |
+| Linux, ARM 64 bit | Supported | `uploy_0.10.0_linux_arm64.tar.gz` |
 | Windows with WSL | Not yet tested | Use a Linux file |
-| Windows, x86 64 bit | Experimental, not yet tested | `uploy_0.9.0_windows_amd64.tar.gz` |
-| Windows, ARM 64 bit | Experimental, not yet tested | `uploy_0.9.0_windows_arm64.tar.gz` |
+| Windows, x86 64 bit | Experimental, not yet tested | `uploy_0.10.0_windows_amd64.tar.gz` |
+| Windows, ARM 64 bit | Experimental, not yet tested | `uploy_0.10.0_windows_arm64.tar.gz` |
 
 <details open>
 <summary><b>macOS</b></summary>
 
 ```sh
-tar -xzf uploy_0.9.0_darwin_arm64.tar.gz ./uploy
+tar -xzf uploy_0.10.0_darwin_arm64.tar.gz ./uploy
 sudo mv uploy /usr/local/bin/
 ```
 
@@ -72,7 +74,7 @@ The program is not signed. If macOS blocks it, run `xattr -d com.apple.quarantin
 <summary><b>Linux</b></summary>
 
 ```sh
-tar -xzf uploy_0.9.0_linux_amd64.tar.gz ./uploy
+tar -xzf uploy_0.10.0_linux_amd64.tar.gz ./uploy
 sudo mv uploy /usr/local/bin/
 ```
 
@@ -86,7 +88,7 @@ sudo mv uploy /usr/local/bin/
 **Native.** In PowerShell, from your downloads folder:
 
 ```powershell
-tar -xzf uploy_0.9.0_windows_amd64.tar.gz ./uploy.exe
+tar -xzf uploy_0.10.0_windows_amd64.tar.gz ./uploy.exe
 ```
 
 Move `uploy.exe` to a folder on your `PATH`. You also need the OpenSSH client for SSH and SFTP. The Windows program has been built but never run, so try it on a test server first. Keep shell scripts with Unix line endings.
@@ -148,7 +150,7 @@ For production, you can also set `branch`, `require_clean` and `database_backup`
 
 Some frameworks need a setting or two on the server first. See [framework setup](docs/configuration.md).
 
-For Laravel over SSH, create `<path>/shared/.env` before the first deploy and point your web server at `<path>/current/public`. For WordPress, create `<path>/shared/wp-config.php` and point it at `<path>/current`.
+For Laravel over SSH, create the settings file with `uploy env edit <target>` before the first deploy and point your web server at `<path>/current/public`. For WordPress, run `uploy env edit <target>` to create `wp-config.php`, and point the web server at `<path>/current`.
 
 ## Configuration
 
@@ -246,6 +248,10 @@ Over SSH, the deploy folder on your server looks like this:
 | `uploy rollback <target>` | Go back to the previous release |
 | `uploy releases <target>` | Show what was deployed, and by whom |
 | `uploy unlock <target>` | Clear a lock left by an interrupted deploy |
+| `uploy env <target>` | List the server's settings, values hidden |
+| `uploy env edit` or `push <target>` | Change the settings file from your computer |
+| `uploy ssh <target>` | Open a shell in the live release |
+| `uploy run <target> -- <command>` | Run one command on the server |
 | `uploy ci github` or `gitlab <target>` | Write a deploy pipeline |
 | `uploy ui` | Open a view only dashboard |
 | `uploy mcp` | Let an AI assistant work with this project |
@@ -273,6 +279,20 @@ hooks:
 
 See [all seven hooks](docs/configuration.md#hooks).
 
+## Several servers and notifications
+
+```yaml
+targets:
+  production:
+    hosts: [web1.example.com, web2.example.com]
+    path: /var/www/shop
+    approval: required
+notify:
+  - url: ${SLACK_WEBHOOK_URL}
+```
+
+Both servers receive the release before either one switches. See [several servers](docs/configuration.md#several-servers) and [notifications](docs/configuration.md#notifications).
+
 ## Security
 
 * Uses your own SSH client and never turns off host key checking.
@@ -286,6 +306,8 @@ See [Security](SECURITY.md) for the limits and how to report a problem.
 ## Testing and limits
 
 * Tested on Linux against local SSH, SFTP, FTP and FTPS servers. Automated SFTP tests also run on macOS.
+* Several servers were tested with two separate SSH servers on one Linux computer, not on two real machines.
+* Notifications were tested against a local webhook, not against Slack.
 * Drupal, CakePHP, Craft CMS and Express apps were deployed, updated and rolled back on a local SSH server. A Yii 2 app was deployed and migrated, but its web pages could not be checked. Next.js and Nuxt have not been deployed.
 * cPanel API support has only been tested against a stand in built from cPanel's documentation.
 * A real WordPress site has been deployed to local test servers. New Laravel, Symfony, CodeIgniter and Vue apps have been deployed to local SSH servers, and Laravel over SFTP too.

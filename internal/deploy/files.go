@@ -21,7 +21,6 @@ import (
 	"io"
 	"os"
 	"path"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"sort"
@@ -390,29 +389,17 @@ func (s *Session) fileApply(ctx context.Context, p *Plan, rep Reporter) (release
 	upload := append(append([]string{}, p.Changes.Added...), p.Changes.Changed...)
 	sort.Strings(upload)
 	rep.Begin("Uploading")
-	var done int64
-	resumed := 0
-	uploaded := map[string]bool{} // identical files are sent once
-	for _, rel := range upload {
-		e := p.manifest[rel]
-		sent, err := s.stage(fs, e, func() (io.ReadCloser, error) {
-			return os.Open(filepath.Join(p.dir, filepath.FromSlash(rel)))
-		})
-		if err != nil {
-			rep.Fail()
-			return "", &FailedError{Stage: "the upload", Err: fmt.Errorf("%s: %w", rel, err)}
-		}
-		if sent {
-			uploaded[e.Hash] = true
-		} else if !uploaded[e.Hash] {
-			resumed++
-		}
-		done += e.Size
-		rep.Progress(done, p.UploadBytes)
+	resumed, used, err := s.stageAll(ctx, fs, p, upload, rep)
+	if err != nil {
+		rep.Fail()
+		return "", &FailedError{Stage: "the upload", Err: err}
 	}
 	detail := fmt.Sprintf("%d of %d files", len(upload), p.Files)
 	if resumed > 0 {
 		detail += fmt.Sprintf(", %d already there", resumed)
+	}
+	if used > 1 {
+		detail += fmt.Sprintf(", %d at a time", used)
 	}
 	rep.End(detail)
 

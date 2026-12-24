@@ -67,7 +67,7 @@ func (e *LockedError) Error() string {
 }
 
 // Lock stops two changes to one target at the same time.
-func (s *Session) Lock(ctx context.Context) (unlock func(), err error) {
+func (s *Session) lock(ctx context.Context) (unlock func(), err error) {
 	if s.Target.FilesOnly() {
 		return s.fileLock(ctx)
 	}
@@ -87,12 +87,12 @@ printf %s ` + remote.Quote(info) + ` > ` + s.at(".uploy", "lock", "info")
 		// A fresh context, so the lock is released even after Ctrl+C.
 		c, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		_ = s.Unlock(c)
+		_ = s.unlock(c)
 	}, nil
 }
 
 // Unlock removes the deploy lock.
-func (s *Session) Unlock(ctx context.Context) error {
+func (s *Session) unlock(ctx context.Context) error {
 	if s.Target.FilesOnly() {
 		return s.fileUnlock(ctx)
 	}
@@ -111,122 +111,201 @@ type FailedError struct {
 func (e *FailedError) Error() string { return e.Stage + " failed\n" + e.Err.Error() }
 func (e *FailedError) Unwrap() error { return e.Err }
 
+// releaseRun is one server's part of a deploy. Nothing is switched until
+// every server has its release ready.
+type releaseRun struct {
+	s             *Session
+	p             *Plan
+	rep           Reporter
+	id            string
+	created, live bool
+	where         string // " on host" when there are several servers
+}
+
+func (r *releaseRun) step(label, stage string, fn func() (string, error)) error {
+	r.rep.Begin(label)
+	detail, err := fn()
+	if err != nil {
+		r.rep.Fail()
+		return &FailedError{Stage: stage + r.where, Live: r.live, Err: err}
+	}
+	r.rep.End(detail)
+	return nil
+}
+
+func (r *releaseRun) run(ctx context.Context, c Command, folder string) error {
+	return r.step("Running "+c.Run, c.Run, func() (string, error) {
+		_, err := r.s.Server.Run(ctx, "cd "+folder+" || exit 1\n"+c.shell(), nil)
+		return "", err
+	})
+}
+
+// upload builds the new release beside the live one.
+func (r *releaseRun) upload(ctx context.Context) error {
+	s, p, id := r.s, r.p, r.id
+	for _, h := range p.BeforeDeploy {
+		if err := r.run(ctx, h, s.at("current")); err != nil {
+			return err
+		}
+	}
+	err := r.step("Preparing release "+id, "preparing the release", func() (string, error) {
+		if _, err := s.Server.Run(ctx, "mkdir "+s.at("releases", id), nil); err != nil {
+			return "", err
+		}
+		r.created = true
+		return "", s.prepare(ctx, p, id)
+	})
+	if err != nil {
+		return err
+	}
+	upload := append(append([]string{}, p.Changes.Added...), p.Changes.Changed...)
+	sort.Strings(upload)
+	err = r.step("Uploading", "the upload", func() (string, error) {
+		return fmt.Sprintf("%d of %d files", len(upload), p.Files), s.upload(ctx, p, id, upload, r.rep)
+	})
+	if err != nil {
+		return err
+	}
+	if len(p.shared) > 0 {
+		err = r.step("Linking shared files", "linking shared files", func() (string, error) {
+			_, err := s.Server.Run(ctx, s.sharedScript(p, id), nil)
+			return strings.Join(p.shared, ", "), err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// commands runs what has to happen in the new release before the switch.
+func (r *releaseRun) commands(ctx context.Context) error {
+	s, p, id := r.s, r.p, r.id
+	for _, c := range p.BeforeActivate {
+		if err := r.run(ctx, c, s.at("releases", id)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *releaseRun) switchOver(ctx context.Context) error {
+	err := r.step("Switching the live release", "switching the live release", func() (string, error) {
+		return "", r.s.activate(ctx, r.p, r.id)
+	})
+	r.live = err == nil
+	return err
+}
+
+// switchBack undoes a switch when another server could not make its own.
+func (r *releaseRun) switchBack(ctx context.Context) {
+	if !r.live || r.p.Previous == "" {
+		return
+	}
+	s := r.s
+	err := r.step("Switching back to "+r.p.Previous, "switching back", func() (string, error) {
+		_, err := s.Server.Run(ctx, "set -e\n"+s.switchScript(r.p.Previous)+s.history("rollback", r.p.Previous), nil)
+		return "", err
+	})
+	if err != nil {
+		s.warnf("This server is still on the new release. Roll it back by hand.", err)
+		return
+	}
+	r.live = false
+	for _, c := range s.refreshCommands() {
+		if _, err := s.Server.Run(ctx, "cd "+s.at("current")+" || exit 1\n"+c.shell(), nil); err != nil {
+			s.warn(c, err)
+		}
+	}
+}
+
+// cleanUp runs after a failure.
+func (r *releaseRun) cleanUp() {
+	s := r.s
+	c, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	// So that whatever before_deploy did can be undone.
+	if r.p.Previous != "" || r.live {
+		for _, h := range r.p.DeployFailed {
+			r.rep.Begin("Running " + h.Run)
+			if _, failed := s.Server.Run(c, "cd "+s.at("current")+" || exit 1\n"+h.shell(), nil); failed != nil {
+				r.rep.Fail()
+				s.warnf("The deploy failed, and so did this deploy_failed command. Check the site: "+h.Run, failed)
+				continue
+			}
+			r.rep.End("")
+		}
+	}
+	// Only remove a release this deploy created.
+	if !r.live && r.created {
+		_, _ = s.Server.Run(c, s.discardScript(r.id), nil)
+	}
+}
+
 // Apply carries out a plan. The caller must hold the lock.
 func (s *Session) Apply(ctx context.Context, p *Plan, rep Reporter) (release string, err error) {
 	if s.Target.FilesOnly() {
 		return s.fileApply(ctx, p, rep)
 	}
 	id := strings.Replace(time.Now().UTC().Format("20060102-150405.000"), ".", "-", 1)
-	dir := s.at("releases", id)
-	live, created := false, false
-
-	step := func(label, stage string, fn func() (string, error)) error {
-		rep.Begin(label)
-		detail, err := fn()
-		if err != nil {
-			rep.Fail()
-			return &FailedError{Stage: stage, Live: live, Err: err}
-		}
-		rep.End(detail)
-		return nil
+	nodes := s.Servers()
+	plans := append([]*Plan{p}, p.others...)
+	if len(plans) != len(nodes) {
+		return "", errors.New("the plan does not match the servers of this target; make a new plan")
 	}
-	defer func() {
-		// Only remove a release this deploy created.
-		if err != nil && !live && created {
-			c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	runs := make([]*releaseRun, len(nodes))
+	for i, n := range nodes {
+		runs[i] = &releaseRun{s: n, p: plans[i], rep: s.labelled(rep, n), id: id}
+		if len(nodes) > 1 {
+			runs[i].where = " on " + n.Target.Address()
+		}
+	}
+	defer s.gather()
+	started := 0
+	fail := func(err error) error {
+		for _, r := range runs[:started] {
+			r.cleanUp()
+		}
+		return err
+	}
+
+	for i, r := range runs {
+		started = i + 1
+		if err := r.upload(ctx); err != nil {
+			return "", fail(err)
+		}
+	}
+	// The first server goes last: its commands include the migrations, which
+	// should only run once everything has worked on the others.
+	for i := len(runs) - 1; i >= 0; i-- {
+		if err := runs[i].commands(ctx); err != nil {
+			return "", fail(err)
+		}
+	}
+	for i, r := range runs {
+		if err := r.switchOver(ctx); err != nil {
+			c, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			_, _ = s.Server.Run(c, s.discardScript(id), nil)
-		}
-	}()
-
-	// Runs after a failure, so that whatever before_deploy did can be undone.
-	defer func() {
-		if err == nil || (p.Previous == "" && !live) {
-			return
-		}
-		c, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		for _, h := range p.DeployFailed {
-			rep.Begin("Running " + h.Run)
-			if _, failed := s.Server.Run(c, "cd "+s.at("current")+" || exit 1\n"+h.shell(), nil); failed != nil {
-				rep.Fail()
-				s.warnf("The deploy failed, and so did this deploy_failed command. Check the site: "+h.Run, failed)
-				continue
+			for _, done := range runs[:i] {
+				done.switchBack(c)
 			}
-			rep.End("")
-		}
-	}()
-
-	for _, h := range p.BeforeDeploy {
-		err = step("Running "+h.Run, h.Run, func() (string, error) {
-			_, err := s.Server.Run(ctx, "cd "+s.at("current")+" || exit 1\n"+h.shell(), nil)
-			return "", err
-		})
-		if err != nil {
-			return "", err
+			return "", fail(err)
 		}
 	}
-
-	err = step("Preparing release "+id, "preparing the release", func() (string, error) {
-		if _, err := s.Server.Run(ctx, "mkdir "+dir, nil); err != nil {
-			return "", err
-		}
-		created = true
-		return "", s.prepare(ctx, p, id)
-	})
-	if err != nil {
-		return "", err
-	}
-
-	upload := append(append([]string{}, p.Changes.Added...), p.Changes.Changed...)
-	sort.Strings(upload)
-	err = step("Uploading", "the upload", func() (string, error) {
-		return fmt.Sprintf("%d of %d files", len(upload), p.Files), s.upload(ctx, p, id, upload, rep)
-	})
-	if err != nil {
-		return "", err
-	}
-
-	if len(p.shared) > 0 {
-		err = step("Linking shared files", "linking shared files", func() (string, error) {
-			_, err := s.Server.Run(ctx, s.sharedScript(p, id), nil)
-			return strings.Join(p.shared, ", "), err
-		})
-		if err != nil {
-			return "", err
-		}
-	}
-
-	run := func(c Command, folder string) error {
-		return step("Running "+c.Run, c.Run, func() (string, error) {
-			_, err := s.Server.Run(ctx, "cd "+folder+" || exit 1\n"+c.shell(), nil)
-			return "", err
-		})
-	}
-	for _, c := range p.BeforeActivate {
-		if err = run(c, dir); err != nil {
-			return "", err
-		}
-	}
-
-	err = step("Switching the live release", "switching the live release", func() (string, error) {
-		return "", s.activate(ctx, p, id)
-	})
-	if err != nil {
-		return "", err
-	}
-	live = true
-
-	for _, c := range p.AfterActivate {
-		if failed := run(c, s.at("current")); failed != nil {
-			if !c.Optional {
-				return id, failed
+	for _, r := range runs {
+		for _, c := range r.p.AfterActivate {
+			if failed := r.run(ctx, c, r.s.at("current")); failed != nil {
+				if !c.Optional {
+					return id, fail(failed)
+				}
+				r.s.warn(c, failed)
 			}
-			s.warn(c, failed)
 		}
 	}
 	// Old releases are tidied last; a failure here does not fail the deploy.
-	_ = s.prune(ctx)
+	for _, n := range nodes {
+		_ = n.prune(ctx)
+	}
 	return id, nil
 }
 
@@ -443,8 +522,8 @@ func (s *Session) activate(ctx context.Context, p *Plan, id string) error {
 	return err
 }
 
-// Rollback points the live link back at an earlier release. The caller holds the lock.
-func (s *Session) Rollback(ctx context.Context, id string) error {
+// rollback points one server's live link back at an earlier release.
+func (s *Session) rollback(ctx context.Context, id string) error {
 	if s.Target.FilesOnly() {
 		return s.fileRollback(ctx, id)
 	}
@@ -473,7 +552,7 @@ func (s *Session) warnf(what string, err error) {
 
 // Prune keeps the newest releases, plus the live one and the one before it.
 func (s *Session) prune(ctx context.Context) error {
-	st, err := s.State(ctx)
+	st, err := s.state(ctx)
 	if err != nil {
 		return err
 	}
@@ -531,8 +610,8 @@ type CheckItem struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// Check confirms that the server can take a deploy. It changes nothing.
-func (s *Session) Check(ctx context.Context) ([]CheckItem, error) {
+// check confirms that one server can take a deploy. It changes nothing.
+func (s *Session) check(ctx context.Context) ([]CheckItem, error) {
 	if s.Target.FilesOnly() {
 		return s.fileCheck(ctx)
 	}
@@ -591,7 +670,7 @@ true`
 		if v["env"] == "1" {
 			items = append(items, CheckItem{Name: "Settings file", OK: true, Detail: "shared/" + file})
 		} else {
-			items = append(items, CheckItem{Name: "Settings file", OK: true, Warn: true, Detail: "create " + s.Target.Path + "/shared/" + file + " before the first deploy"})
+			items = append(items, CheckItem{Name: "Settings file", OK: true, Warn: true, Detail: "create it before the first deploy: uploy env edit " + s.Name})
 		}
 	}
 	if info, ok := v["lock"]; ok {

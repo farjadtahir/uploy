@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"regexp"
 	"sort"
@@ -46,6 +47,9 @@ type State struct {
 	// the files that may or may not have been replaced.
 	Partial bool
 	Dirty   []string
+	// Differ names servers that are on another release than the first one.
+	Differ []string
+	peers  []*State
 }
 
 // Find returns the release with id.
@@ -73,6 +77,8 @@ type Session struct {
 	Via string
 	// Warnings lists steps that failed after the live release had changed.
 	Warnings []string
+	// peers are the other servers of a target with several hosts.
+	peers []*Session
 	// dial replaces the network in tests.
 	dial func(context.Context) (transfer.FS, error)
 }
@@ -91,9 +97,19 @@ func NewSession(c *config.Config, name string) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Session{Config: c, Name: name, Target: t, Server: remote.Server{
-		Host: t.Host, User: t.User, Port: t.Port, IdentityFile: expandHome(t.IdentityFile),
-	}}, nil
+	one := func(t *config.Target) *Session {
+		return &Session{Config: c, Name: name, Target: t, Server: remote.Server{
+			Host: t.Host, User: t.User, Port: t.Port, IdentityFile: expandHome(t.IdentityFile),
+		}}
+	}
+	s := one(t)
+	for i := 1; i < len(t.Hosts); i++ {
+		other := *t
+		other.User, other.Host = config.SplitHost(t.Hosts[i], c.Targets[name].User)
+		other.User = os.ExpandEnv(other.User)
+		s.peers = append(s.peers, one(&other))
+	}
+	return s, nil
 }
 
 // at returns a quoted path below the target folder.
@@ -101,8 +117,8 @@ func (s *Session) at(parts ...string) string {
 	return remote.Quote(path.Join(append([]string{s.Target.Path}, parts...)...))
 }
 
-// State reads the live release and its history in one round trip.
-func (s *Session) State(ctx context.Context) (*State, error) {
+// state reads the live release and its history of one server in one round trip.
+func (s *Session) state(ctx context.Context) (*State, error) {
 	if s.Target.FilesOnly() {
 		return s.fileState(ctx)
 	}
