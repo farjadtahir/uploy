@@ -1,6 +1,11 @@
 # Changes
 
-## 0.7.0 (not released)
+## 0.8.0 (not released)
+
+* New method `cpanel` deploys through the cPanel API with an API token. It is experimental: it has not been run against a real cPanel server yet. Before changing anything it tests the server with throwaway files.
+* `uploy validate` checks every target in `uploy.yaml` without connecting.
+
+## 0.7.0
 
 * New hooks: `before_deploy`, `deploy_failed`, `after_rollback` and `after_deploy_local`.
 * A target can replace or turn off shared hooks with its own `hooks`.

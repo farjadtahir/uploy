@@ -55,10 +55,16 @@ func (s *Session) stateDir(parts ...string) string {
 
 func (s *Session) site(rel string) string { return path.Join(s.Target.Path, rel) }
 
-// Authenticate gets the FTP password up front, before any progress display
+// usesPassword reports whether the method signs in with a secret UpLoy holds.
+func (s *Session) usesPassword() bool {
+	m := s.Target.Method
+	return m == "ftp" || m == "ftps" || m == "cpanel"
+}
+
+// Authenticate gets the FTP password or cPanel token up front, before any progress display
 // could cover the question.
 func (s *Session) Authenticate() error {
-	if s.password != "" || (s.Target.Method != "ftp" && s.Target.Method != "ftps") {
+	if s.password != "" || !s.usesPassword() {
 		return nil
 	}
 	p, err := s.lookupPassword()
@@ -76,6 +82,9 @@ func (s *Session) connect(ctx context.Context) (transfer.FS, error) {
 	}
 	if err := s.Authenticate(); err != nil {
 		return nil, err
+	}
+	if t.Method == "cpanel" {
+		return transfer.DialCPanel(ctx, transfer.CPanelOptions{Host: t.Host, Port: t.Port, User: t.User, Token: s.password})
 	}
 	return transfer.DialFTP(ctx, transfer.FTPOptions{Host: t.Host, Port: t.Port, User: t.User, Password: s.password, TLS: t.Method == "ftps"})
 }
@@ -235,6 +244,11 @@ func (s *Session) fileLock(ctx context.Context) (func(), error) {
 		seen := map[string]bool{}
 		for _, d := range []string{"releases", "store", "staging", "replaced"} {
 			mkdirs(fs, s.stateDir(d), seen)
+		}
+		if s.Target.Method == "cpanel" {
+			if err := s.probe(fs); err != nil {
+				return err
+			}
 		}
 		// Keep web servers that read .htaccess from serving the state folder.
 		if err := fs.Put(s.stateDir(".htaccess"), strings.NewReader(htaccess)); err != nil {
@@ -570,7 +584,7 @@ func (s *Session) fileCheck(ctx context.Context) ([]CheckItem, error) {
 		return nil, err
 	}
 	defer fs.Close()
-	protocol := map[string]string{"sftp": "SFTP", "ftps": "FTP over TLS", "ftp": "plain FTP"}[t.Method]
+	protocol := map[string]string{"sftp": "SFTP", "ftps": "FTP over TLS", "ftp": "plain FTP", "cpanel": "cPanel API over HTTPS"}[t.Method]
 	items := []CheckItem{{Name: "Connection", OK: true, Detail: protocol}}
 	if t.Method == "ftp" {
 		items = append(items, CheckItem{Name: "Encryption", OK: true, Warn: true, Detail: "none: the password and files travel in the clear"})
@@ -590,6 +604,16 @@ func (s *Session) fileCheck(ctx context.Context) ([]CheckItem, error) {
 		detail = "cannot write, rename and delete in " + s.stateDir()
 	}
 	items = append(items, CheckItem{Name: "Deploy folder", OK: err == nil, Detail: detail})
+	if t.Method == "cpanel" {
+		for _, d := range []string{"staging"} {
+			mkdirs(fs, s.stateDir(d), seen)
+		}
+		item := CheckItem{Name: "Self test", OK: true, Detail: "the server behaves as UpLoy expects"}
+		if err := s.probe(fs); err != nil {
+			item.OK, item.Detail = false, err.Error()
+		}
+		items = append(items, item)
+	}
 	items = append(items, CheckItem{Name: "Server commands", OK: true, Warn: true, Detail: "not available: composer, artisan and server hooks cannot run"})
 	if t.StatePath == "" {
 		items = append(items, CheckItem{Name: "State folder", OK: true, Warn: true, Detail: "inside the site; set state_path outside the web root if the host allows it"})
@@ -604,7 +628,7 @@ func (s *Session) lookupPassword() (string, error) {
 		if v := os.Getenv(t.PasswordEnv); v != "" {
 			return v, nil
 		}
-		return "", fmt.Errorf("set the %s environment variable to the FTP password", t.PasswordEnv)
+		return "", fmt.Errorf("set the %s environment variable to the password or API token", t.PasswordEnv)
 	}
 	if t.PasswordFile != "" {
 		file := expandHome(t.PasswordFile)
@@ -619,10 +643,14 @@ func (s *Session) lookupPassword() (string, error) {
 		data, err := os.ReadFile(file)
 		return strings.TrimRight(string(data), "\r\n"), err
 	}
-	if p, ok := keychain(t.Host, t.User); ok {
+	// A saved login password is not an API token.
+	if p, ok := keychain(t.Host, t.User); ok && t.Method != "cpanel" {
 		return p, nil
 	}
 	if s.Password != nil {
+		if t.Method == "cpanel" {
+			return s.Password(t.Address() + " (cPanel API token)")
+		}
 		return s.Password(t.Address())
 	}
 	return "", errors.New("no password: set password_env or password_file for this target")

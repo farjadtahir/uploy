@@ -15,7 +15,7 @@ The pipeline starts only when you start it. It downloads a fixed UpLoy version, 
 |---|---|
 | `SSH_PRIVATE_KEY` | A key made only for deploys, without a passphrase. |
 | `SSH_KNOWN_HOSTS` | The output of `ssh-keyscan your.server` (add `-p` for another port). Compare the key with what your host gives you before trusting it. |
-| FTP password | For FTP and FTPS, under the name in `password_env`. |
+| FTP password or cPanel token | For FTP, FTPS and cPanel, under the name in `password_env`. |
 
 On GitHub, store keys and passwords as secrets, and `${NAMES}` from `uploy.yaml` as variables. On GitLab, store them all as CI variables and mask or protect them.
 

@@ -223,6 +223,7 @@ func (a *app) addTarget(c *config.Config, name string) error {
 				{Value: "sftp", Label: "SFTP", Note: "files only, encrypted"},
 				{Value: "ftps", Label: "FTPS", Note: "files only, encrypted"},
 				{Value: "ftp", Label: "FTP", Note: "files only, not encrypted"},
+				{Value: "cpanel", Label: "cPanel API", Note: "files only, API token, experimental"},
 			}, 0)
 			if err != nil {
 				return err
@@ -257,8 +258,12 @@ func (a *app) addTarget(c *config.Config, name string) error {
 			}
 		}
 		ftp := t.Method == "ftp" || t.Method == "ftps"
-		if ftp && t.User == "" {
-			if t.User, err = u.Ask("FTP user name", "", "", func(s string) error {
+		label := "FTP user name"
+		if t.Method == "cpanel" {
+			label = "cPanel user name"
+		}
+		if (ftp || t.Method == "cpanel") && t.User == "" {
+			if t.User, err = u.Ask(label, "", "", func(s string) error {
 				if s == "" || strings.ContainsAny(s, "\r\n") {
 					return errors.New("enter the user name")
 				}
@@ -271,6 +276,9 @@ func (a *app) addTarget(c *config.Config, name string) error {
 			standard := "22"
 			if ftp {
 				standard = "21"
+			}
+			if t.Method == "cpanel" {
+				standard = "2083"
 			}
 			port, err := u.Ask("Port", "", standard, func(s string) error {
 				if n, err := strconv.Atoi(s); err != nil || n < 1 || n > 65535 {
@@ -289,6 +297,9 @@ func (a *app) addTarget(c *config.Config, name string) error {
 			folder, valid := "/var/www/"+c.Project, config.ValidPath
 			if t.FilesOnly() {
 				folder, valid = "/public_html", config.ValidFolder
+			}
+			if t.Method == "cpanel" {
+				folder = "/home/" + t.User + "/public_html"
 			}
 			if t.Path, err = u.Ask("Folder on the server", "", folder, valid); err != nil {
 				return err

@@ -49,6 +49,9 @@ func (a *app) trustCmd() error {
 		secret := ""
 		if t.PasswordEnv != "" {
 			secret = "password from $" + t.PasswordEnv
+			if t.Method == "cpanel" {
+				secret = "API token from $" + t.PasswordEnv
+			}
 		} else if t.PasswordFile != "" {
 			secret = "password from " + t.PasswordFile
 		}

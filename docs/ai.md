@@ -28,7 +28,7 @@ uploy approve
 
 You see the plan and type the target name. The approval works once, for 15 minutes, and only for that exact plan. `uploy log` shows what was asked, approved and done.
 
-FTP and FTPS targets need the password from `password_env`, `password_file` or the Keychain, because the assistant connection cannot prompt.
+FTP, FTPS and cPanel targets need the password or token from `password_env`, `password_file` or the Keychain, because the assistant connection cannot prompt.
 
 What this protects, and what it does not:
 

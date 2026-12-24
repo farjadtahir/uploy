@@ -13,7 +13,7 @@ import (
 )
 
 // latestRelease is what a development build writes into a pipeline.
-const latestRelease = "0.7.0"
+const latestRelease = "0.8.0"
 
 var (
 	releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
@@ -38,12 +38,12 @@ func newPipeline(c *config.Config, dir, name, version string) (*pipeline, error)
 	if !releaseVersion.MatchString(version) {
 		version = latestRelease
 	}
-	ftp := t.Method == "ftp" || t.Method == "ftps"
+	ftp := t.Method == "ftp" || t.Method == "ftps" || t.Method == "cpanel"
 	p := &pipeline{name: name, version: version, protected: t.NeedsTypedApproval(), ssh: !ftp, symfony: c.Recipe == "symfony"}
 	if ftp {
 		if t.PasswordEnv == "" || !regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`).MatchString(t.PasswordEnv) {
-			return nil, fail("Add a line such as password_env: FTP_PASSWORD to the target in uploy.yaml.",
-				"a pipeline cannot type the FTP password, so the target needs password_env")
+			return nil, fail("Add a line such as password_env: DEPLOY_SECRET to the target in uploy.yaml.",
+				"a pipeline cannot type a password or token, so the target needs password_env")
 		}
 		p.password = t.PasswordEnv
 	}
@@ -212,7 +212,7 @@ func (p *pipeline) secrets() [][2]string {
 			[2]string{"SSH_KNOWN_HOSTS", "the output of ssh-keyscan for your server, after you check it"})
 	}
 	if p.password != "" {
-		rows = append(rows, [2]string{p.password, "the FTP password"})
+		rows = append(rows, [2]string{p.password, "the FTP password or cPanel API token"})
 	}
 	for _, v := range p.variables {
 		rows = append(rows, [2]string{v, "variable used in uploy.yaml"})

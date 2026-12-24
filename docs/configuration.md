@@ -63,7 +63,7 @@ hooks:
 
 On a host that only moves files, Symfony and CodeIgniter need their dependencies installed on your computer first, and their `.env`, `var` or `writable` folders created on the server.
 
-## Shared hosting (SFTP, FTPS, FTP)
+## Shared hosting (SFTP, FTPS, FTP, cPanel)
 
 These hosts can move files but not run commands.
 
@@ -87,6 +87,27 @@ targets:
 * The state folder holds a file list and old file versions. Apache is told to block it. On other web servers, set `state_path` outside the web root or block `.uploy` yourself.
 
 With FTP and FTPS, a file name cannot hold a backslash or end in a space, because some servers reject or silently rename these. Rename the file or add it to `exclude`.
+
+## cPanel API
+
+Experimental: this has been tested against a stand in built from cPanel's documentation, not against a real cPanel server. Try it on a test site first.
+
+```yaml
+targets:
+  live:
+    method: cpanel
+    host: example.com               # the address you use for cPanel
+    port: 2083                      # optional, this is the default
+    user: mycpaneluser
+    path: /home/mycpaneluser/public_html
+    password_env: CPANEL_TOKEN      # the API token, not your password
+```
+
+Create the token in cPanel under Security, then Manage API Tokens. A token can do nearly everything your account can, so keep it secret, give it an expiry date and revoke it when you stop using it. It can also come from `password_file` or a hidden prompt.
+
+Run `uploy check live` first. It creates, reads, renames and deletes throwaway files in the state folder. A deploy does the same before it changes anything, and stops if the server does not behave as expected.
+
+It works like the other methods that only move files: no server commands, and files change one by one. A file name cannot hold a comma. Large sites are slower than over SFTP, so prefer SFTP where your host offers it.
 
 ## WordPress
 

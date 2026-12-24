@@ -59,6 +59,7 @@ func init() {
 	commands = []command{
 		{"init", "", "Set up this project", (*app).initCmd},
 		{"target", "add | list | remove", "Manage where you deploy", (*app).targetCmd},
+		{"validate", "", "Check uploy.yaml without connecting", (*app).validateCmd},
 		{"check", "<target>", "Test the connection and server", (*app).checkCmd},
 		{"plan", "<target>", "See what a deploy would change", (*app).planCmd},
 		{"deploy", "<target>", "Deploy, after you approve the plan", (*app).deployCmd},

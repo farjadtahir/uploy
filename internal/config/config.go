@@ -89,7 +89,7 @@ func (c *Config) HooksFor(t *Target) Hooks {
 
 // Target is one place to deploy to.
 type Target struct {
-	Method       string `yaml:"method,omitempty"` // ssh (default), sftp, ftp or ftps
+	Method       string `yaml:"method,omitempty"` // ssh (default), sftp, ftp, ftps or cpanel
 	Host         string `yaml:"host"`
 	User         string `yaml:"user,omitempty"`
 	Port         int    `yaml:"port,omitempty"`
@@ -98,8 +98,8 @@ type Target struct {
 	Approval     string `yaml:"approval,omitempty"`
 	HealthCheck  string `yaml:"health_check,omitempty"`
 	StatePath    string `yaml:"state_path,omitempty"`      // files-only methods
-	PasswordEnv  string `yaml:"password_env,omitempty"`    // ftp and ftps
-	PasswordFile string `yaml:"password_file,omitempty"`   // ftp and ftps
+	PasswordEnv  string `yaml:"password_env,omitempty"`    // ftp, ftps and cpanel (the API token)
+	PasswordFile string `yaml:"password_file,omitempty"`   // ftp, ftps and cpanel
 	AllowPlain   bool   `yaml:"allow_plaintext,omitempty"` // required for ftp
 	Reload       string `yaml:"reload,omitempty"`          // run after the live release changes
 	// Hooks replaces shared hooks, by name, for this target only.
@@ -110,7 +110,7 @@ type Target struct {
 
 // FilesOnly reports whether the host can move files but not run commands.
 func (t *Target) FilesOnly() bool {
-	return t.Method == "sftp" || t.Method == "ftp" || t.Method == "ftps"
+	return t.Method == "sftp" || t.Method == "ftp" || t.Method == "ftps" || t.Method == "cpanel"
 }
 
 // NeedsTypedApproval reports whether the target name must be typed to deploy.
@@ -268,13 +268,13 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("target name %q: %w", name, err)
 		}
 		switch t.Method {
-		case "", "ssh", "sftp", "ftps":
+		case "", "ssh", "sftp", "ftps", "cpanel":
 		case "ftp":
 			if !t.AllowPlain {
 				return fmt.Errorf("target %s: plain FTP sends the password unencrypted; use ftps or sftp, or add allow_plaintext: true", name)
 			}
 		default:
-			return fmt.Errorf("target %s: method must be ssh, sftp, ftps or ftp", name)
+			return fmt.Errorf("target %s: method must be ssh, sftp, ftps, ftp or cpanel", name)
 		}
 		for hook := range t.Hooks {
 			if (&Hooks{}).List(hook) == nil {
@@ -349,7 +349,12 @@ func (c *Config) Resolve(name string) (*Target, error) {
 		}
 		t.StatePath = path.Clean(t.StatePath)
 	}
-	if (t.Method == "ftp" || t.Method == "ftps") && t.User == "" {
+	if t.Method == "cpanel" {
+		if p := path.Clean(t.Path); p == "/" || p == "/public_html" || strings.HasPrefix(p, "/public_html/") {
+			return nil, fmt.Errorf("target %s, path: cpanel needs the full path, such as /home/USER/public_html", name)
+		}
+	}
+	if (t.Method == "ftp" || t.Method == "ftps" || t.Method == "cpanel") && t.User == "" {
 		return nil, fmt.Errorf("target %s: %s needs a user", name, t.Method)
 	}
 	t.Path = path.Clean(t.Path)

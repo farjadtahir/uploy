@@ -191,7 +191,7 @@ func (a *app) showPlan(p *deploy.Plan) {
 	}
 	if p.FilesOnly {
 		u.Println()
-		u.Warn("No commands run over " + strings.ToUpper(p.Method) + ". Files change one by one, so visitors may briefly see a mix.")
+		u.Warn("No commands run over " + map[string]string{"sftp": "SFTP", "ftps": "FTPS", "ftp": "FTP", "cpanel": "the cPanel API"}[p.Method] + ". Files change one by one, so visitors may briefly see a mix.")
 		if p.Previous == "" {
 			u.Warn("Files already there with the same names are moved into the state folder.")
 		}

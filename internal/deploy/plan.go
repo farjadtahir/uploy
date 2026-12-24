@@ -318,9 +318,18 @@ func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan
 	return p
 }
 
-// CheckNames refuses file names that some FTP servers reject or silently
+// CheckNames refuses file names that the connection cannot handle, such as
+// some that FTP servers reject or silently
 // rename, before anything on the server is touched.
 func (s *Session) CheckNames(files project.Manifest) error {
+	if s.Target.Method == "cpanel" {
+		for p := range files {
+			if strings.Contains(p, ",") {
+				return fmt.Errorf("cPanel cannot handle the comma in %q; rename or exclude the file", p)
+			}
+		}
+		return nil
+	}
 	if s.Target.Method != "ftp" && s.Target.Method != "ftps" {
 		return nil
 	}
