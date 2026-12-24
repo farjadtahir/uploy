@@ -27,6 +27,7 @@ type pipeline struct {
 	composer, pnpm bool
 	node, symfony  bool
 	variables      []string // ${NAMES} used by the target
+	hidden         []string // ${NAMES} in webhook addresses, stored as secrets
 	password       string   // variable holding the FTP password
 }
 
@@ -56,12 +57,15 @@ func newPipeline(c *config.Config, dir, name, version string) (*pipeline, error)
 	}
 	for _, n := range c.Notify {
 		for _, m := range configVariable.FindAllStringSubmatch(n.URL, -1) {
-			if !slices.Contains(p.variables, m[1]) {
-				p.variables = append(p.variables, m[1])
+			if !slices.Contains(p.hidden, m[1]) {
+				p.hidden = append(p.hidden, m[1])
 			}
 		}
 	}
+	// A name used in both places is kept secret.
+	p.variables = slices.DeleteFunc(p.variables, func(v string) bool { return slices.Contains(p.hidden, v) })
 	sort.Strings(p.variables)
+	sort.Strings(p.hidden)
 	builds := strings.Join(c.HooksFor(t).Build, "\n")
 	p.pnpm = strings.Contains(builds, "pnpm")
 	p.node = p.pnpm || strings.Contains(builds, "npm") || strings.Contains(builds, "yarn")
@@ -149,10 +153,13 @@ func (p *pipeline) github() string {
 		line("        run: %s", composerInstall)
 	}
 	line("      - name: Deploy")
-	if len(p.variables) > 0 || p.password != "" {
+	if len(p.variables) > 0 || len(p.hidden) > 0 || p.password != "" {
 		line("        env:")
 		for _, v := range p.variables {
 			line("          %s: ${{ vars.%s }}", v, v)
+		}
+		for _, v := range p.hidden {
+			line("          %s: ${{ secrets.%s }}", v, v)
 		}
 		if p.password != "" {
 			line("          %s: ${{ secrets.%s }}", p.password, p.password)
@@ -223,6 +230,9 @@ func (p *pipeline) secrets() [][2]string {
 	}
 	for _, v := range p.variables {
 		rows = append(rows, [2]string{v, "variable used in uploy.yaml"})
+	}
+	for _, v := range p.hidden {
+		rows = append(rows, [2]string{v, "webhook address: store it as a secret"})
 	}
 	return rows
 }

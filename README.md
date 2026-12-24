@@ -221,7 +221,7 @@ uploy ci github staging --dry-run   # shows it without creating the file
 
 The workflow downloads a fixed UpLoy release, verifies its checksum, deploys, and rolls back if the health check fails. It runs only when you start it. To deploy on every push, add the `push` trigger shown in the file. To have a person approve each run, add required reviewers to the GitHub environment named after the target, where your plan allows it.
 
-For FTP, FTPS and cPanel targets, and for `${NAMES}` used in `uploy.yaml`, see [Deploy from CI](docs/ci.md).
+Store webhook addresses for notifications as secrets too. For FTP, FTPS and cPanel targets, and for other `${NAMES}` used in `uploy.yaml`, see [Deploy from CI](docs/ci.md).
 
 ## GitLab and dashboard
 
