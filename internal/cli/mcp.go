@@ -267,7 +267,7 @@ func summary(p *deploy.Plan, c *config.Config) map[string]any {
 		"target": p.Target, "server": p.Server, "path": p.Path, "live_release": p.Previous, "commit": p.Commit,
 		"added_count": len(p.Changes.Added), "changed_count": len(p.Changes.Changed), "removed_count": len(p.Changes.Removed),
 		"added": cut(p.Changes.Added), "changed": cut(p.Changes.Changed), "removed": cut(p.Changes.Removed),
-		"upload_bytes": p.UploadBytes, "server_commands_before_switch": p.BeforeActivate, "server_commands_after_switch": p.AfterActivate,
+		"upload_bytes": p.UploadBytes, "server_commands_before_switch": p.BeforeActivate, "server_commands_after_switch": p.AfterActivate, "blocked": p.Blocked,
 		"kept_local": cut(p.Secrets), "environment_file_missing": p.MissingEnv, "unfinished_earlier_deploy": p.Partial,
 	}
 	if len(c.Hooks.Build) > 0 {
@@ -326,6 +326,9 @@ func (a *app) toolDeploy(args map[string]string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(p.Blocked) > 0 {
+		return nil, blocked(p)
+	}
 	id := args["request_id"]
 	if id == "" {
 		return a.askApproval(guard.Request{ID: p.ID, Kind: "deploy", Target: s.Name}, summary(p, c))
@@ -358,6 +361,9 @@ func (a *app) toolDeploy(args map[string]string) (any, error) {
 		return nil, err
 	}
 	out := map[string]any{"deployed": true, "release": release, "previous": p.Previous}
+	if len(s.Warnings) > 0 {
+		out["warnings"] = s.Warnings
+	}
 	if p.HealthCheck != "" {
 		status, err := deploy.Healthy(a.ctx, p.HealthCheck)
 		if err != nil {
@@ -436,6 +442,9 @@ func (a *app) toolRollback(args map[string]string) (any, error) {
 		return nil, err
 	}
 	out := map[string]any{"rolled_back_to": approval.To, "from": st.Current}
+	if len(s.Warnings) > 0 {
+		out["warnings"] = s.Warnings
+	}
 	if s.Target.HealthCheck != "" {
 		status, err := deploy.Healthy(a.ctx, s.Target.HealthCheck)
 		if err != nil {

@@ -35,23 +35,23 @@ UpLoy is an open source deployment tool for web projects. It shows you exactly w
 
 ## Install
 
-Download the file for your computer from [Releases](https://github.com/farjadtahir/uploy/releases). The examples use version 0.5.0.
+Download the file for your computer from [Releases](https://github.com/farjadtahir/uploy/releases). The examples use version 0.6.0.
 
 | Your computer | Status | File |
 |---|---|---|
-| macOS, Apple silicon | Supported | `uploy_0.5.0_darwin_arm64.tar.gz` |
-| macOS, Intel | Supported | `uploy_0.5.0_darwin_amd64.tar.gz` |
-| Linux, x86 64 bit | Supported | `uploy_0.5.0_linux_amd64.tar.gz` |
-| Linux, ARM 64 bit | Supported | `uploy_0.5.0_linux_arm64.tar.gz` |
+| macOS, Apple silicon | Supported | `uploy_0.6.0_darwin_arm64.tar.gz` |
+| macOS, Intel | Supported | `uploy_0.6.0_darwin_amd64.tar.gz` |
+| Linux, x86 64 bit | Supported | `uploy_0.6.0_linux_amd64.tar.gz` |
+| Linux, ARM 64 bit | Supported | `uploy_0.6.0_linux_arm64.tar.gz` |
 | Windows with WSL | Not yet tested | Use a Linux file |
-| Windows, x86 64 bit | Experimental, not yet tested | `uploy_0.5.0_windows_amd64.tar.gz` |
-| Windows, ARM 64 bit | Experimental, not yet tested | `uploy_0.5.0_windows_arm64.tar.gz` |
+| Windows, x86 64 bit | Experimental, not yet tested | `uploy_0.6.0_windows_amd64.tar.gz` |
+| Windows, ARM 64 bit | Experimental, not yet tested | `uploy_0.6.0_windows_arm64.tar.gz` |
 
 <details open>
 <summary><b>macOS</b></summary>
 
 ```sh
-tar -xzf uploy_0.5.0_darwin_arm64.tar.gz ./uploy
+tar -xzf uploy_0.6.0_darwin_arm64.tar.gz ./uploy
 sudo mv uploy /usr/local/bin/
 ```
 
@@ -63,7 +63,7 @@ The program is not signed. If macOS blocks it, run `xattr -d com.apple.quarantin
 <summary><b>Linux</b></summary>
 
 ```sh
-tar -xzf uploy_0.5.0_linux_amd64.tar.gz ./uploy
+tar -xzf uploy_0.6.0_linux_amd64.tar.gz ./uploy
 sudo mv uploy /usr/local/bin/
 ```
 
@@ -77,7 +77,7 @@ sudo mv uploy /usr/local/bin/
 **Native.** In PowerShell, from your downloads folder:
 
 ```powershell
-tar -xzf uploy_0.5.0_windows_amd64.tar.gz ./uploy.exe
+tar -xzf uploy_0.6.0_windows_amd64.tar.gz ./uploy.exe
 ```
 
 Move `uploy.exe` to a folder on your `PATH`. You also need the OpenSSH client for SSH and SFTP. The Windows program has been built but never run, so try it on a test server first. Keep shell scripts with Unix line endings.
@@ -128,6 +128,8 @@ New here? Follow [Getting started](docs/getting-started.md).
 * **SFTP and FTPS** suit shared hosting, including cPanel hosts. Direct cPanel integration is planned.
 * **FTP** sends your password unprotected. Use it only if nothing else is available.
 * **SSH and SFTP** use the `ssh` program and your existing key. SSH passwords are not supported.
+
+For production, you can also set `branch`, `require_clean` and `database_backup`, and Laravel queue workers restart by themselves. See [protecting a target](docs/configuration.md#protecting-a-target).
 
 For Laravel over SSH, create `<path>/shared/.env` before the first deploy and point your web server at `<path>/current/public`. For WordPress, create `<path>/shared/wp-config.php` and point it at `<path>/current`.
 
@@ -196,7 +198,8 @@ UpLoy includes an MCP server, so Claude and other assistants can inspect, plan a
 * A real WordPress site has been deployed to local test servers. New Laravel, Symfony, CodeIgniter and Vue apps have been deployed to local SSH servers, and Laravel over SFTP too.
 * The CI pipeline steps were run locally, not yet on GitHub or GitLab.
 * Not yet tested on a real shared host or a production site.
-* Rollback restores code only. It does not undo database changes.
+* Rollback restores code only. It does not undo database changes. `database_backup` saves a copy you can restore by hand.
+* Database backups were tested with Laravel and Symfony on SQLite, MariaDB and PostgreSQL, not with Oracle MySQL. Horizon restarting was not tested against a real Horizon site.
 * Ctrl+C stops the deploy, but a command already running on the server may finish.
 * Local symbolic links are not uploaded.
 

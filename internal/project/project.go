@@ -325,6 +325,22 @@ func Compare(old, new Manifest) Diff {
 	return d
 }
 
+// Branch returns the branch being deployed, or "" on a detached commit. CI
+// services often check out a commit, so their branch variables are read then.
+func Branch(dir string) string {
+	out, err := exec.Command("git", "-C", dir, "symbolic-ref", "--quiet", "--short", "HEAD").Output()
+	if err == nil {
+		return strings.TrimSpace(string(out))
+	}
+	if os.Getenv("CI") == "" {
+		return ""
+	}
+	if os.Getenv("GITHUB_REF_TYPE") == "branch" {
+		return os.Getenv("GITHUB_REF_NAME")
+	}
+	return os.Getenv("CI_COMMIT_BRANCH")
+}
+
 // Git returns the short commit and whether there are uncommitted changes.
 func Git(dir string) (commit string, dirty bool) {
 	run := func(args ...string) (string, error) {

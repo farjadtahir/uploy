@@ -174,6 +174,10 @@ func (a *app) showPlan(p *deploy.Plan) {
 		u.Println()
 		u.Warn(p.Path + "/shared/.env does not exist on the server yet")
 	}
+	for _, why := range p.Blocked {
+		u.Println()
+		u.Warn(ui.Clean(why) + ". A deploy will be refused.")
+	}
 	u.Println()
 }
 
@@ -278,12 +282,15 @@ func (a *app) deployCmd() error {
 		return nil
 	}
 	a.showPlan(p)
+	if len(p.Blocked) > 0 {
+		return blocked(p)
+	}
 	if p.MissingEnv {
 		return fail(fmt.Sprintf("Create it, then deploy again:\nssh %s 'mkdir -p %s/shared && nano %s/shared/.env'", p.Server, p.Path, p.Path),
 			"the server has no environment file yet, so nothing was deployed")
 	}
 	// Nothing to send and nothing to run.
-	if p.Previous != "" && !p.Partial && p.Changes.Empty() && len(p.BeforeActivate) == 0 && len(p.AfterActivate) == 0 {
+	if p.Previous != "" && !p.Partial && p.Changes.Empty() && len(p.BeforeActivate) == 0 && !slices.ContainsFunc(p.AfterActivate, required) {
 		u.Success("Already up to date")
 		u.Println()
 		if a.o.json {
@@ -310,6 +317,7 @@ func (a *app) deployCmd() error {
 		return fail("Run the deploy again to see a fresh plan.", "someone else deployed while you were deciding, so nothing was changed")
 	}
 	release, err := s.Apply(a.ctx, p, &reporter{u: u})
+	a.showWarnings(s)
 	if err != nil {
 		a.record("deploy", s.Name, p.ID, "failed: "+firstLine(err.Error()))
 		return err
@@ -363,7 +371,9 @@ func (a *app) unhealthy(s *deploy.Session, release, previous string, cause error
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := s.Rollback(ctx, previous); err != nil {
+	err := s.Rollback(ctx, previous)
+	a.showWarnings(s)
+	if err != nil {
 		return fail("Run it again with: uploy rollback "+s.Name, "the rollback failed, %s is still live\n%v", release, err)
 	}
 	return fail("Database changes, if any, were not reversed.",
@@ -432,6 +442,7 @@ func (a *app) rollbackCmd() error {
 		return err
 	}
 	step.Done("")
+	a.showWarnings(s)
 	a.record("rollback", s.Name, id, "ok")
 	if s.Target.HealthCheck != "" {
 		step = u.Step("Checking " + s.Target.HealthCheck)
@@ -449,6 +460,27 @@ func (a *app) rollbackCmd() error {
 		return a.emit(map[string]any{"target": s.Name, "release": id, "from": state.Current})
 	}
 	return nil
+}
+
+// required reports whether a command is a reason to deploy on its own.
+func required(c deploy.Command) bool { return !c.Optional }
+
+func blocked(p *deploy.Plan) error {
+	return fail("Switch branch or commit your work, or change the rules for "+p.Target+" in uploy.yaml.",
+		"nothing was deployed\n%s", strings.Join(p.Blocked, "\n"))
+}
+
+// showWarnings prints, once, the steps that failed after the release changed.
+func (a *app) showWarnings(s *deploy.Session) {
+	for _, w := range s.Warnings {
+		a.ui.Println()
+		lines := strings.Split(strings.TrimSpace(w), "\n")
+		a.ui.Warn(ui.Clean(lines[0]))
+		for _, l := range lines[1:] {
+			a.ui.Println("    " + a.ui.Dim(ui.Clean(l)))
+		}
+	}
+	s.Warnings = nil
 }
 
 func describe(r deploy.Release) string {

@@ -24,6 +24,7 @@ type Config struct {
 	Recipe       string             `yaml:"recipe"`
 	KeepReleases int                `yaml:"keep_releases,omitempty"`
 	Publish      string             `yaml:"publish,omitempty"` // upload only this folder
+	Backup       bool               `yaml:"database_backup,omitempty"`
 	Exclude      []string           `yaml:"exclude,omitempty"`
 	Shared       []string           `yaml:"shared,omitempty"`
 	RecipeSteps  *bool              `yaml:"recipe_steps,omitempty"`
@@ -54,6 +55,9 @@ type Target struct {
 	PasswordEnv  string `yaml:"password_env,omitempty"`    // ftp and ftps
 	PasswordFile string `yaml:"password_file,omitempty"`   // ftp and ftps
 	AllowPlain   bool   `yaml:"allow_plaintext,omitempty"` // required for ftp
+	Reload       string `yaml:"reload,omitempty"`          // run after the live release changes
+	Branch       string `yaml:"branch,omitempty"`          // deploy only from this branch
+	RequireClean bool   `yaml:"require_clean,omitempty"`   // refuse uncommitted changes
 }
 
 // FilesOnly reports whether the host can move files but not run commands.
@@ -190,6 +194,9 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("publish %q must be a folder inside the project, such as dist", p)
 		}
 	}
+	if c.Backup && c.Recipe != "laravel" && c.Recipe != "symfony" {
+		return errors.New("database_backup works with the laravel and symfony recipes; for others use a before_activate hook")
+	}
 	if c.KeepReleases < 0 || c.KeepReleases == 1 {
 		return errors.New("keep_releases must be at least 2 so that rollback works")
 	}
@@ -223,6 +230,12 @@ func (c *Config) Validate() error {
 		}
 		if t.FilesOnly() && len(c.Hooks.BeforeActivate)+len(c.Hooks.AfterActivate) > 0 {
 			return fmt.Errorf("target %s uses %s, which cannot run the server hooks in this file", name, t.Method)
+		}
+		if t.FilesOnly() && (c.Backup || t.Reload != "") {
+			return fmt.Errorf("target %s uses %s, which cannot run database_backup or reload on the server", name, t.Method)
+		}
+		if strings.ContainsAny(t.Reload+t.Branch, "\n\r\x00") {
+			return fmt.Errorf("target %s: reload and branch must each be a single line", name)
 		}
 		if t.Approval != "" && t.Approval != "required" {
 			return fmt.Errorf("target %s: approval must be \"required\" or left out", name)

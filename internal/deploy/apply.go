@@ -171,7 +171,7 @@ func (s *Session) Apply(ctx context.Context, p *Plan, rep Reporter) (release str
 
 	run := func(c Command, folder string) error {
 		return step("Running "+c.Run, c.Run, func() (string, error) {
-			_, err := s.Server.Run(ctx, "cd "+folder+" || exit 1\n"+c.Run, nil)
+			_, err := s.Server.Run(ctx, "cd "+folder+" || exit 1\n"+c.shell(), nil)
 			return "", err
 		})
 	}
@@ -190,8 +190,11 @@ func (s *Session) Apply(ctx context.Context, p *Plan, rep Reporter) (release str
 	live = true
 
 	for _, c := range p.AfterActivate {
-		if err = run(c, s.at("current")); err != nil {
-			return id, err
+		if failed := run(c, s.at("current")); failed != nil {
+			if !c.Optional {
+				return id, failed
+			}
+			s.warn(c, failed)
 		}
 	}
 	// Old releases are tidied last; a failure here does not fail the deploy.
@@ -416,8 +419,19 @@ func (s *Session) Rollback(ctx context.Context, id string) error {
 		return fmt.Errorf("%q is not a release name", id)
 	}
 	script := "set -e\ntest -d " + s.at("releases", id) + "\n" + s.switchScript(id) + s.history("rollback", id)
-	_, err := s.Server.Run(ctx, script, nil)
-	return err
+	if _, err := s.Server.Run(ctx, script, nil); err != nil {
+		return err
+	}
+	for _, c := range s.refreshCommands() {
+		if _, err := s.Server.Run(ctx, "cd "+s.at("current")+" || exit 1\n"+c.shell(), nil); err != nil {
+			s.warn(c, err)
+		}
+	}
+	return nil
+}
+
+func (s *Session) warn(c Command, err error) {
+	s.Warnings = append(s.Warnings, "The live release changed, but this step failed: "+c.Run+"\n"+err.Error())
 }
 
 // Prune keeps the newest releases, plus the live one and the one before it.

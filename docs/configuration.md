@@ -95,3 +95,60 @@ With FTP and FTPS, a file name cannot hold a backslash or end in a space, becaus
 ## Examples
 
 Ready files are in the `examples` folder.
+
+## Protecting a target
+
+```yaml
+targets:
+  production:
+    host: example.com
+    path: /var/www/app
+    branch: main          # deploy only from this branch
+    require_clean: true   # refuse uncommitted or untracked files
+```
+
+A deploy that breaks a rule changes nothing. `uploy plan` shows what is wrong. Rules do not apply to rollback, so you can always go back. In GitHub Actions and GitLab the branch is read from the variables the service sets.
+
+## Database backup
+
+```yaml
+database_backup: true
+```
+
+For Laravel and Symfony over SSH. Before migrations run, UpLoy saves a compressed copy of the database to `backups/` inside the deploy folder, readable only by the deploy user. If the backup fails, the deploy stops and the live site stays as it was. The newest copies are kept, as many as `keep_releases`.
+
+The server needs `mysqldump` (or `mariadb-dump`) for MySQL and MariaDB, or `pg_dump` for PostgreSQL. SQLite needs only PHP. Only the default connection is saved.
+
+These copies sit on the same server as the database. They help you undo a bad migration, and they do not replace your regular backups.
+
+**Restoring is manual**, so that nothing overwrites data without you deciding to. Put the site in maintenance mode first. Anything written after the backup is lost, and tables created after it remain.
+
+```sh
+# MySQL or MariaDB
+gunzip -c backups/RELEASE.sql.gz | mysql -u USER -p DATABASE
+# PostgreSQL, into an empty database
+gunzip -c backups/RELEASE.sql.gz | psql -U USER -d DATABASE
+# SQLite: replace the database file, and delete its -wal and -shm files
+gunzip -c backups/RELEASE.sqlite.gz > shared/database/database.sqlite
+```
+
+## After the release changes
+
+These run after a deploy and after a rollback. If one fails, you get a warning, because the new release is already live.
+
+**Laravel queue workers** are told to restart with `php artisan queue:restart`, and `horizon:terminate` when Horizon is installed. Your process manager, such as Supervisor, must start them again.
+
+**PHP's cache** can keep serving the old files after the `current` link moves. With nginx, the best fix is to pass the real path to PHP:
+
+```nginx
+fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+fastcgi_param DOCUMENT_ROOT $realpath_root;
+```
+
+If you cannot change the web server, give the target a command to run:
+
+```yaml
+    reload: sudo -n systemctl reload php8.3-fpm
+```
+
+The deploy user must be allowed to run it without a password.

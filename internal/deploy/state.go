@@ -71,6 +71,8 @@ type Session struct {
 	password string
 	// Via is added to the history when something other than a person drives.
 	Via string
+	// Warnings lists steps that failed after the live release had changed.
+	Warnings []string
 	// dial replaces the network in tests.
 	dial func(context.Context) (transfer.FS, error)
 }

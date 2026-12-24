@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -13,12 +14,24 @@ import (
 
 	"github.com/farjadtahir/uploy/internal/config"
 	"github.com/farjadtahir/uploy/internal/project"
+	"github.com/farjadtahir/uploy/internal/remote"
 )
 
 // Command is one step that runs on the server.
 type Command struct {
 	Run    string `json:"run"`
 	Source string `json:"source"` // "recipe" or "hook"
+	// A failure of an optional step is a warning: the site is already live.
+	Optional bool `json:"optional,omitempty"`
+
+	script string // what actually runs, when Run is only a description
+}
+
+func (c Command) shell() string {
+	if c.script != "" {
+		return c.script
+	}
+	return c.Run
 }
 
 // Plan is everything a deploy will do. It is built before anything changes.
@@ -43,6 +56,7 @@ type Plan struct {
 	Method         string       `json:"method,omitempty"`
 	FilesOnly      bool         `json:"files_only,omitempty"`
 	Partial        bool         `json:"unfinished_deploy,omitempty"`
+	Blocked        []string     `json:"blocked,omitempty"` // rules of the target that are not met
 
 	manifest project.Manifest
 	shared   []string
@@ -133,6 +147,73 @@ func hooks(list []string) []Command {
 	return out
 }
 
+// backupScript is run on the server, from inside the new release.
+//
+//go:embed backup.php
+var backupScript string
+
+const restartWorkers = "php artisan queue:restart"
+
+// refreshCommands make the server notice that the live release changed. They
+// run after a deploy and after a rollback.
+func (s *Session) refreshCommands() []Command {
+	if s.Target.FilesOnly() {
+		return nil
+	}
+	var out []Command
+	if s.Target.Reload != "" {
+		out = append(out, Command{Run: s.Target.Reload, Source: "reload", Optional: true})
+	}
+	if s.Config.Recipe == "laravel" && RecipeSteps(s.Config) {
+		out = append(out, Command{Run: restartWorkers, Source: "recipe", Optional: true,
+			script: restartWorkers + " && { [ ! -d vendor/laravel/horizon ] || php artisan horizon:terminate; }"})
+	}
+	return out
+}
+
+// withBackup puts the database backup before the first migration, or before
+// everything when the recipe does not migrate.
+func (s *Session) withBackup(list []Command) []Command {
+	if !s.Config.Backup || s.Target.FilesOnly() {
+		return list
+	}
+	// The script confirms success in a marker file; see backup.php.
+	backup := Command{Run: "back up the database", Source: "recipe",
+		script: "ok=$(mktemp) || exit 1\n" +
+			"UPLOY_OK=\"$ok\" UPLOY_RECIPE=" + remote.Quote(s.Config.Recipe) + " UPLOY_BACKUPS=" + s.at("backups") +
+			" UPLOY_KEEP=" + strconv.Itoa(s.Config.Keep()) + " php >&2 <<'UPLOY_PHP'\n" + backupScript + "UPLOY_PHP\n" +
+			"code=1; [ -s \"$ok\" ] && code=0; rm -f \"$ok\"; [ $code -eq 0 ]"}
+	at := 0
+	if len(list) > 0 && strings.HasPrefix(list[0].Run, "composer ") {
+		at = 1
+	}
+	return slices.Insert(list, at, backup)
+}
+
+// rules lists why this project may not be deployed to the target right now.
+func (s *Session) rules(dir, commit string, dirty bool) []string {
+	t := s.Target
+	if t.Branch == "" && !t.RequireClean {
+		return nil
+	}
+	if commit == "" {
+		return []string{s.Name + " has branch or clean rules, and this folder has no git commit"}
+	}
+	var out []string
+	if t.Branch != "" {
+		if on := project.Branch(dir); on != t.Branch {
+			if on == "" {
+				on = "no branch"
+			}
+			out = append(out, s.Name+" only deploys from "+t.Branch+", and you are on "+on)
+		}
+	}
+	if t.RequireClean && dirty {
+		out = append(out, s.Name+" needs everything committed, and there are uncommitted changes")
+	}
+	return out
+}
+
 // Effective is the config as it applies to this target: without a shell, no
 // recipe command can run, so dependencies must be uploaded.
 func (s *Session) Effective() *config.Config {
@@ -181,8 +262,8 @@ func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan
 		Target: s.Name, Server: s.Target.Address(), Path: s.Target.Path, Previous: state.Current,
 		Changes:        project.Compare(project.WithoutDatabases(s.Config.Recipe, state.Manifest), local.Files),
 		Files:          len(local.Files),
-		BeforeActivate: append(append([]Command{}, recipeCommands(c, dir)...), hooks(s.Config.Hooks.BeforeActivate)...),
-		AfterActivate:  hooks(s.Config.Hooks.AfterActivate),
+		BeforeActivate: s.withBackup(append(append([]Command{}, recipeCommands(c, dir)...), hooks(s.Config.Hooks.BeforeActivate)...)),
+		AfterActivate:  append(append([]Command{}, s.refreshCommands()...), hooks(s.Config.Hooks.AfterActivate)...),
 		HealthCheck:    s.Target.HealthCheck,
 		Secrets:        local.Secrets,
 		Symlinks:       local.Symlinks,
@@ -202,6 +283,7 @@ func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan
 	}
 	slices.Sort(p.Changes.Changed)
 	p.Commit, p.Dirty = project.Git(dir)
+	p.Blocked = s.rules(dir, p.Commit, p.Dirty)
 	for _, list := range [][]string{p.Changes.Added, p.Changes.Changed} {
 		for _, f := range list {
 			p.UploadBytes += local.Files[f].Size

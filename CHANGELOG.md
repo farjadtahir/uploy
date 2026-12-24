@@ -1,6 +1,13 @@
 # Changes
 
-## 0.5.0 (not released)
+## 0.6.0 (not released)
+
+* Laravel queue workers and Horizon are restarted after a deploy or rollback.
+* `reload` runs a command of your choice on a target after the live release changes.
+* `database_backup` saves the database before migrations, for Laravel and Symfony. A failed backup stops the deploy.
+* `branch` and `require_clean` restrict what can be deployed to a target.
+
+## 0.5.0
 
 * New recipes for Symfony and CodeIgniter.
 * New `publish` setting to upload only a built folder, set up automatically for Vite and Create React App.
