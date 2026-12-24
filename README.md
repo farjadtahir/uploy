@@ -1,40 +1,130 @@
-# UpLoy
+<p align="center">
+  <img src="docs/banner.svg" alt="UpLoy: plan, approve and deploy Laravel, WordPress, PHP and static sites" width="100%">
+</p>
 
-Deploy web projects over SSH: see the plan, approve it, then apply it.
+<p align="center">
+  <a href="https://github.com/farjadtahir/uploy/releases"><img src="https://img.shields.io/github/v/release/farjadtahir/uploy?include_prereleases&label=release" alt="Latest release"></a>
+  <a href="https://github.com/farjadtahir/uploy/actions/workflows/ci.yml"><img src="https://github.com/farjadtahir/uploy/actions/workflows/ci.yml/badge.svg" alt="Checks"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/farjadtahir/uploy" alt="Apache 2.0 license"></a>
+</p>
 
-This covers stages 1 to 3 of the plan: SSH, SFTP, FTPS and FTP deploys for Laravel, WordPress, PHP and static sites, with AI assistant support over MCP.
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#supported-projects">Projects</a> ·
+  <a href="#connection-methods">Connections</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#ai-assistants">AI assistants</a>
+</p>
 
-## Try it on your Mac
+UpLoy is an open source deployment tool for web projects. It shows you exactly what will change, waits for your approval, then deploys. It ships as a single program with nothing extra to install on the server.
 
-A ready binary for Apple silicon is in `dist/`.
+> **Early release.** Try it on a staging server first.
+
+## Highlights
+
+| | |
+|---|---|
+| **Plan before apply** | See every added, changed and removed file, and every server command. |
+| **Safe releases** | Over SSH the live site switches in one step. |
+| **Rollback** | Return to an earlier release with one command. |
+| **Secrets stay home** | `.env` files, keys and certificates are never uploaded. |
+| **Protected targets** | Require a typed confirmation for production. |
+| **AI ready** | Assistants can plan and request a deploy. You approve it. |
+
+## Install
+
+Download the file for your computer from [Releases](https://github.com/farjadtahir/uploy/releases). The examples use version 0.4.2.
+
+| Your computer | Status | File |
+|---|---|---|
+| macOS, Apple silicon | Supported | `uploy_0.4.2_darwin_arm64.tar.gz` |
+| macOS, Intel | Supported | `uploy_0.4.2_darwin_amd64.tar.gz` |
+| Linux, x86 64 bit | Supported | `uploy_0.4.2_linux_amd64.tar.gz` |
+| Linux, ARM 64 bit | Supported | `uploy_0.4.2_linux_arm64.tar.gz` |
+| Windows with WSL | Not yet tested | Use a Linux file |
+| Windows native | Experimental, not yet tested | Build from source |
+
+<details open>
+<summary><b>macOS</b></summary>
 
 ```sh
-chmod +x dist/uploy
-sudo cp dist/uploy /usr/local/bin/uploy
+tar -xzf uploy_0.4.2_darwin_arm64.tar.gz ./uploy
+sudo mv uploy /usr/local/bin/
 ```
 
-If macOS blocks it because it is unsigned, run `xattr -d com.apple.quarantine /usr/local/bin/uploy`.
+The program is not signed. If macOS blocks it, run `xattr -d com.apple.quarantine /usr/local/bin/uploy`.
 
-Then, inside a project you want to deploy:
+</details>
+
+<details>
+<summary><b>Linux</b></summary>
+
+```sh
+tar -xzf uploy_0.4.2_linux_amd64.tar.gz ./uploy
+sudo mv uploy /usr/local/bin/
+```
+
+</details>
+
+<details>
+<summary><b>Windows</b></summary>
+
+**WSL (recommended).** Open your WSL terminal and follow the Linux steps. Keep your project and SSH key inside WSL.
+
+**Native.** With Go installed, build it in PowerShell:
+
+```powershell
+go build -o uploy.exe ./cmd/uploy
+```
+
+The native build compiles but has never been run. Expect numbered menus instead of arrow keys, and set `password_env` for FTP passwords.
+
+</details>
+
+To check a download, compare it with `SHA256SUMS` from the same release.
+
+## Quick start
+
+Run these inside your project folder:
 
 ```sh
 uploy init              # detects the framework and asks a few questions
-uploy check staging     # tests the connection and the server, changes nothing
+uploy check staging     # tests the connection and server, changes nothing
 uploy plan staging      # shows what would change
 uploy deploy staging    # asks first, then deploys
-uploy rollback staging  # goes back to the previous release
-uploy releases staging  # who deployed what, and when
-uploy help
+uploy rollback staging  # returns to the previous release
+uploy releases staging  # shows who deployed what, and when
 ```
 
-Start with a staging or test server.
+New here? Follow [Getting started](docs/getting-started.md).
 
-## What you need
+## Supported projects
 
-* On your computer: the `ssh` command, with a key that already works for the server. Passwords are not supported.
-* On the server: Linux with `sh`, `tar` and the usual file tools. For Laravel also PHP and Composer.
-* Your web server should point at `<path>/current` (Laravel: `<path>/current/public`).
-* Laravel only: create `<path>/shared/.env` on the server before the first deploy.
+| Project | Recipe | What UpLoy does |
+|---|---|---|
+| **Laravel** | `laravel` | Keeps `storage`, `.env` and the SQLite database between releases. Over SSH also runs Composer, migrations and caching. |
+| **WordPress** | `wordpress` | Protects `wp-config.php` and uploads. The WordPress database is not deployed. |
+| **Core PHP** | `php` | Deploys your files. Over SSH runs Composer if there is a `composer.json`. |
+| **Static HTML** | `static` | Deploys your files as they are. |
+
+**Other solutions** such as Symfony, CodeIgniter, or a Vue or React site can use the `php` or `static` recipe with your own [hooks](#configuration). These have no dedicated recipe and have not been tested.
+
+## Connection methods
+
+| | SSH | SFTP | FTPS | FTP |
+|---|:---:|:---:|:---:|:---:|
+| Plan, approve, deploy, rollback | ✓ | ✓ | ✓ | ✓ |
+| One step switch | ✓ | | | |
+| Server commands | ✓ | | | |
+| Encrypted | ✓ | ✓ | ✓ | |
+
+* **SSH** is best for your own server or VPS. The server must run Linux with `sh` and `tar`. Laravel also needs PHP and Composer.
+* **SFTP and FTPS** suit shared hosting, including cPanel hosts. Direct cPanel integration is planned.
+* **FTP** sends your password unprotected. Use it only if nothing else is available.
+* **SSH and SFTP** use the `ssh` program and your existing key. SSH passwords are not supported.
+
+For Laravel over SSH, create `<path>/shared/.env` before the first deploy and point your web server at `<path>/current/public`. For WordPress, create `<path>/shared/wp-config.php` and point it at `<path>/current`.
 
 ## Configuration
 
@@ -43,10 +133,8 @@ Start with a staging or test server.
 ```yaml
 project: shop
 recipe: laravel            # laravel, wordpress, php or static
-shared: [storage, .env]    # kept between releases
 exclude: [tests, "*.log"]  # never uploaded
 keep_releases: 5
-recipe_steps: true         # false skips composer and artisan
 hooks:
   build: ["npm ci && npm run build"]   # on your computer
   before_activate: []                  # on the server, before the switch
@@ -64,29 +152,9 @@ targets:
     approval: required     # you must type the target name
 ```
 
-## Guides
+Ready examples are in the [examples](examples) folder.
 
-* [Getting started](docs/getting-started.md)
-* [Configuration, shared hosting and WordPress](docs/configuration.md)
-* [AI assistants](docs/ai.md)
-* [Security](SECURITY.md)
-
-## How a deploy works
-
-1. Build hooks run locally, then local files are hashed and compared with the live release.
-2. You see added, changed and removed files and every command that will run on the server.
-3. After approval the target is locked. The live release is copied and only changes are uploaded.
-4. Shared files are linked and the commands run inside the new folder.
-5. The `current` link is switched in one step. A failure before this leaves the live site untouched.
-6. The health check runs. If it fails you are offered a rollback.
-
-Files that usually hold secrets (`.env`, keys, certificates, `auth.json`) are never uploaded.
-
-## WordPress
-
-`wp-config.php` and `wp-content/uploads` are never uploaded. Over SSH they live in `<path>/shared`; create `shared/wp-config.php` before the first deploy. The project should contain the whole site, not just a theme. The database is not deployed.
-
-## Scripts and CI
+### Scripts and CI
 
 ```sh
 uploy plan staging --json
@@ -94,14 +162,36 @@ uploy deploy staging --plan <id> --yes
 uploy deploy production --confirm production --rollback-on-failure
 ```
 
-## Known limits
+## AI assistants
 
-* cPanel support is a later stage.
-* SSH transfers use a compressed stream of the changed files, so rsync is not needed.
-* Rollback restores code only. Database changes and shared files stay as they are.
+UpLoy includes an MCP server, so Claude and other assistants can inspect, plan and request deploys. Every deploy or rollback needs your approval in your own terminal. See [AI assistants](docs/ai.md) for setup and limits.
+
+## How a deploy works
+
+1. Build hooks run on your computer.
+2. Local files are compared with the live release.
+3. You review the plan and approve it.
+4. Only changes are uploaded. Over SSH they go into a new release folder.
+5. Over SSH the `current` link switches to the new release in one step.
+6. The health check runs. If it fails, you are offered a rollback.
+
+## Testing and limits
+
+* Tested on Linux against local SSH, SFTP, FTP and FTPS servers. Automated SFTP tests also run on macOS.
+* A real WordPress site has been deployed to local test servers, and a new Laravel app over SSH and SFTP.
+* Not yet tested on a real shared host or a production site.
+* Rollback restores code only. It does not undo database changes.
 * Ctrl+C stops the deploy, but a command already running on the server may finish.
 * Local symbolic links are not uploaded.
-* Tested on Linux against local SSH, SFTP, FTP and FTPS servers, with stand in PHP and Composer. A real WordPress site with a database has also been deployed to local SSH, SFTP and FTPS test servers. WordPress files have been deployed and rolled back over FTP and FTPS on local copies of vsftpd, ProFTPD and Pure-FTPd. The SFTP tests also run on macOS. A new Laravel app with SQLite has been deployed and rolled back over SSH and SFTP on local test servers. Not yet tested on a real shared host or a production Laravel site.
+
+## Documentation
+
+* [Getting started](docs/getting-started.md)
+* [Configuration, shared hosting and databases](docs/configuration.md)
+* [AI assistants](docs/ai.md)
+* [Changes](CHANGELOG.md)
+* [Contributing](CONTRIBUTING.md)
+* [Security](SECURITY.md)
 
 ## Build from source
 
@@ -109,3 +199,7 @@ uploy deploy production --confirm production --rollback-on-failure
 go test ./...
 go build -o uploy ./cmd/uploy
 ```
+
+## License
+
+[Apache 2.0](LICENSE)
