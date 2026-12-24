@@ -47,23 +47,23 @@ UpLoy is an open source deployment tool for web projects. It shows you exactly w
 
 ## Install
 
-Download the file for your computer from [Releases](https://github.com/farjadtahir/uploy/releases). The examples use version 0.10.0.
+Download the file for your computer from [Releases](https://github.com/farjadtahir/uploy/releases). The examples use version 0.10.1.
 
 | Your computer | Status | File |
 |---|---|---|
-| macOS, Apple silicon | Supported | `uploy_0.10.0_darwin_arm64.tar.gz` |
-| macOS, Intel | Supported | `uploy_0.10.0_darwin_amd64.tar.gz` |
-| Linux, x86 64 bit | Supported | `uploy_0.10.0_linux_amd64.tar.gz` |
-| Linux, ARM 64 bit | Supported | `uploy_0.10.0_linux_arm64.tar.gz` |
+| macOS, Apple silicon | Supported | `uploy_0.10.1_darwin_arm64.tar.gz` |
+| macOS, Intel | Supported | `uploy_0.10.1_darwin_amd64.tar.gz` |
+| Linux, x86 64 bit | Supported | `uploy_0.10.1_linux_amd64.tar.gz` |
+| Linux, ARM 64 bit | Supported | `uploy_0.10.1_linux_arm64.tar.gz` |
 | Windows with WSL | Not yet tested | Use a Linux file |
-| Windows, x86 64 bit | Experimental, not yet tested | `uploy_0.10.0_windows_amd64.tar.gz` |
-| Windows, ARM 64 bit | Experimental, not yet tested | `uploy_0.10.0_windows_arm64.tar.gz` |
+| Windows, x86 64 bit | Experimental, not yet tested | `uploy_0.10.1_windows_amd64.tar.gz` |
+| Windows, ARM 64 bit | Experimental, not yet tested | `uploy_0.10.1_windows_arm64.tar.gz` |
 
 <details open>
 <summary><b>macOS</b></summary>
 
 ```sh
-tar -xzf uploy_0.10.0_darwin_arm64.tar.gz ./uploy
+tar -xzf uploy_0.10.1_darwin_arm64.tar.gz ./uploy
 sudo mv uploy /usr/local/bin/
 ```
 
@@ -75,7 +75,7 @@ The program is not signed. If macOS blocks it, run `xattr -d com.apple.quarantin
 <summary><b>Linux</b></summary>
 
 ```sh
-tar -xzf uploy_0.10.0_linux_amd64.tar.gz ./uploy
+tar -xzf uploy_0.10.1_linux_amd64.tar.gz ./uploy
 sudo mv uploy /usr/local/bin/
 ```
 
@@ -89,7 +89,7 @@ sudo mv uploy /usr/local/bin/
 **Native.** In PowerShell, from your downloads folder:
 
 ```powershell
-tar -xzf uploy_0.10.0_windows_amd64.tar.gz ./uploy.exe
+tar -xzf uploy_0.10.1_windows_amd64.tar.gz ./uploy.exe
 ```
 
 Move `uploy.exe` to a folder on your `PATH`. You also need the OpenSSH client for SSH and SFTP. The Windows program has been built but never run, so try it on a test server first. Keep shell scripts with Unix line endings.

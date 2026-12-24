@@ -1,18 +1,22 @@
 # Changes
 
-## 0.10.0 (not released)
+## 0.10.1 (not released)
+
+* The plan warns about database dumps, archives, `.npmrc` and `credentials.json` before they are uploaded. `id_ecdsa` and `id_dsa` keys are now never uploaded.
+* Fixed: the GitHub workflow written by `uploy ci` stored webhook addresses in unmasked variables. It now uses secrets.
+* Fixed: when a command failed just after the live link had moved, UpLoy said the site was not changed.
+* Fixed: after a failed health check, each server now goes back to its own earlier release, and the message names any that could not.
+* Fixed: closing the terminal during a deploy left the deploy lock in place.
+* Fixed: a port written inside `host` passed `uploy validate`.
+* Errors about one of several servers now name it.
+
+## 0.10.0
 
 * A target can list several `hosts`. They receive the release first and switch together.
 * `notify` sends a message to Slack or another webhook when a deploy succeeds, fails or is rolled back.
 * SFTP, FTPS and FTP upload four files at a time. Set `parallel` to change it.
 * New `uploy ssh` and `uploy run` commands.
 * New `uploy env` command to list, edit or send the server's settings file.
-* The plan warns about database dumps, archives, `.npmrc` and `credentials.json` before they are uploaded. `id_ecdsa` and `id_dsa` keys are now never uploaded.
-* Fixed: when a command failed just after the live link had moved, UpLoy said the site was not changed.
-* Fixed: after a failed health check, each server now goes back to its own earlier release, and the message names any that could not.
-* Fixed: closing the terminal during a deploy left the deploy lock in place.
-* Fixed: a port written inside `host` passed `uploy validate`.
-* Errors about one of several servers now name it.
 
 ## 0.9.0
 
