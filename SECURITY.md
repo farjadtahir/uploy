@@ -14,7 +14,7 @@ UpLoy is in early development. Fixes are made in the latest version only.
 
 * Uses your system SSH client and never turns off host key checking.
 * Does not accept a password as a command option or store one in `uploy.yaml`.
-* Verifies certificates for FTPS and refuses plain FTP unless you allow it.
+* Verifies certificates for FTPS and cPanel, and refuses plain FTP unless you allow it.
 * Does not upload `.env`, private keys, certificates or `auth.json`.
 * Requires approval from a person for every deploy or rollback asked through MCP.
 * Database backups are readable only by the deploy user. They hold all your data, so protect the server and keep the deploy folder outside the web root.
@@ -25,5 +25,6 @@ UpLoy is in early development. Fixes are made in the latest version only.
 * Commands in `uploy.yaml` run with your permissions. Read the file before using a project you did not write.
 * A program that can run shell commands as you can get around the MCP approval.
 * Secret removal in replies and logs is based on patterns and can miss a secret.
-* With SFTP and FTP, the state folder holds file lists and earlier file versions. Keep it outside the web root.
+* A cPanel API token can do nearly everything your account can. Give it an expiry date.
+* With SFTP, FTP and cPanel, the state folder holds file lists and earlier file versions. Keep it outside the web root.
 * The downloads are not signed or notarised yet. Checksums detect a damaged download, but do not prove who made it.

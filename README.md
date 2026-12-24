@@ -13,6 +13,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#supported-projects">Projects</a> ·
   <a href="#connection-methods">Connections</a> ·
+  <a href="#commands">Commands</a> ·
   <a href="#pipelines-and-dashboard">CI and dashboard</a> ·
   <a href="#configuration">Configuration</a> ·
   <a href="#ai-assistants">AI assistants</a>
@@ -32,6 +33,14 @@ UpLoy is an open source deployment tool for web projects. It shows you exactly w
 | **Secrets stay home** | `.env` files, keys and certificates are never uploaded. |
 | **Protected targets** | Require a typed confirmation for production. |
 | **AI ready** | Assistants can plan and request a deploy. You approve it. |
+
+## See it in action
+
+<p align="center">
+  <img src="docs/terminal.svg" alt="UpLoy showing the changed files, then deploying to staging" width="90%">
+</p>
+
+<p align="center"><sub>Output from a small static site on a local test server.</sub></p>
 
 ## Install
 
@@ -197,6 +206,10 @@ UpLoy includes an MCP server, so Claude and other assistants can inspect, plan a
 
 ## How a deploy works
 
+<p align="center">
+  <img src="docs/how-it-works.svg" alt="Build, compare, approve, upload, go live, health check" width="100%">
+</p>
+
 1. Build hooks run on your computer.
 2. Local files are compared with the live release.
 3. You review the plan and approve it.
@@ -204,9 +217,69 @@ UpLoy includes an MCP server, so Claude and other assistants can inspect, plan a
 5. Over SSH the `current` link switches to the new release in one step.
 6. The health check runs. If it fails, you are offered a rollback.
 
+Over SSH, the deploy folder on your server looks like this:
+
+```text
+/var/www/shop/
+├── current -> releases/20261224-121438-859   # point your web server here
+├── releases/                                 # recent versions, kept for rollback
+└── shared/                                   # files that survive every deploy
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `uploy init` | Set up this project |
+| `uploy target add`, `list`, `remove` | Manage where you deploy |
+| `uploy validate` | Check `uploy.yaml` without connecting |
+| `uploy check <target>` | Test the connection and server |
+| `uploy plan <target>` | See what a deploy would change |
+| `uploy deploy <target>` | Deploy, after you approve the plan |
+| `uploy rollback <target>` | Go back to the previous release |
+| `uploy releases <target>` | Show what was deployed, and by whom |
+| `uploy unlock <target>` | Clear a lock left by an interrupted deploy |
+| `uploy ci github` or `gitlab <target>` | Write a deploy pipeline |
+| `uploy ui` | Open a view only dashboard |
+| `uploy mcp` | Let an AI assistant work with this project |
+| `uploy trust` | Let the assistant use this config |
+| `uploy approve` | Approve what the assistant asked to do |
+| `uploy log` | Show what was done from this computer |
+
+| Useful option | What it does |
+|---|---|
+| `--dry-run` | Show what would happen and change nothing |
+| `--files` | List every changed file in a plan |
+| `--rollback-on-failure` | Roll back if the health check fails |
+| `--json` | Machine readable output |
+
+## Run your own commands
+
+Hooks run at fixed points of a deploy. Server hooks need SSH. This example puts a Laravel site in maintenance mode while it deploys:
+
+```yaml
+hooks:
+  before_deploy: ["php artisan down"]
+  after_activate: ["php artisan up"]
+  deploy_failed: ["php artisan up"]   # so a failure does not leave the site down
+```
+
+See [all seven hooks](docs/configuration.md#hooks).
+
+## Security
+
+* Uses your own SSH client and never turns off host key checking.
+* Passwords and tokens are never written to `uploy.yaml`.
+* `.env` files, private keys, certificates and `auth.json` are not uploaded.
+* FTPS and cPanel certificates are verified. Plain FTP is refused unless you allow it.
+* Commands in `uploy.yaml` run with your permissions, so read it before using a project you did not write.
+
+See [Security](SECURITY.md) for the limits and how to report a problem.
+
 ## Testing and limits
 
 * Tested on Linux against local SSH, SFTP, FTP and FTPS servers. Automated SFTP tests also run on macOS.
+* cPanel API support has only been tested against a stand in built from cPanel's documentation.
 * A real WordPress site has been deployed to local test servers. New Laravel, Symfony, CodeIgniter and Vue apps have been deployed to local SSH servers, and Laravel over SFTP too.
 * The CI pipeline steps were run locally, not yet on GitHub or GitLab.
 * Not yet tested on a real shared host or a production site.
