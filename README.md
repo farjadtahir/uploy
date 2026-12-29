@@ -449,14 +449,14 @@ Yes, as long as you keep passwords and tokens out of it. Use `${NAMES}` or `pass
 
 * Tested on Linux against local SSH, SFTP, FTP and FTPS servers. Automated SFTP tests also run on macOS.
 * Several servers were tested with two separate SSH servers on one Linux computer, not on two real machines.
-* Taking over a site from another tool was tested on local SSH servers laid out as Deployer leaves them. On a real Deployer site only `plan --adopt` has been run, not a deploy.
-* `node_modules: true` was tested with a stand in for npm. The same `npm ci` was run by hand for one real project on Linux with Node.js 24.
+* Taking over a site from another tool was tested on local SSH servers laid out as Deployer leaves them. One real Laravel site was then taken over from Deployer, on staging and in production, on Ubuntu 24.04 with Apache. On staging it was also rolled back to an UpLoy release and to the last Deployer release.
+* `node_modules: true` was tested with a stand in for npm, and on that same site with Node.js 24 and Puppeteer.
 * Notifications were tested against a local webhook, not against Slack.
 * Drupal, CakePHP, Craft CMS and Express apps were deployed, updated and rolled back on a local SSH server. A Yii 2 app was deployed and migrated, but its web pages could not be checked. Next.js and Nuxt have not been deployed.
 * cPanel API support has only been tested against a stand in built from cPanel's documentation.
 * A real WordPress site has been deployed to local test servers. New Laravel, Symfony, CodeIgniter and Vue apps have been deployed to local SSH servers, and Laravel over SFTP too.
 * The GitHub Action and CI pipeline steps were run locally, not yet on GitHub or GitLab.
-* Not yet tested on a real shared host or a production site.
+* Used in production on one site so far, over SSH. Not yet tested on a real shared host.
 * Rollback restores code only. It does not undo database changes. `database_backup` saves a copy you can restore by hand.
 * Database backups were tested with Laravel and Symfony on SQLite, MariaDB and PostgreSQL, not with Oracle MySQL. Horizon restarting was not tested against a real Horizon site.
 * Ctrl+C stops the deploy, but a command already running on the server may finish.

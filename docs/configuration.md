@@ -207,6 +207,8 @@ Over SSH, UpLoy runs `npm ci --omit=dev` on the server before the switch and lin
 
 Packages are installed again only when `package-lock.json`, `.npmrc` or the Node.js version changes. Each version has its own folder in `.uploy/node`, so the live site keeps its packages during a deploy, and a rollback gets the ones it had. Folders that no release uses are removed.
 
+If `npm ci` says that `package.json` and `package-lock.json` are not in sync, the server may have an older npm than the one that wrote the lock file. Use the same npm version in both places. The deploy stops before the switch, so the live site is not affected.
+
 Only those files are copied for the install, so workspaces and local `file:` packages do not work.
 
 ## Take over a site from another tool
