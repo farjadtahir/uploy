@@ -192,6 +192,7 @@ func (a *app) approveCmd() error {
 		if err != nil {
 			return err
 		}
+		defer p.Discard()
 		a.showPlan(p)
 		approved = p.ID
 		if p.HealthCheck != "" && p.Previous != "" {

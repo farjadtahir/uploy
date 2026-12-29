@@ -45,6 +45,8 @@ type Plan struct {
 	Previous       string       `json:"previous_release,omitempty"`
 	Commit         string       `json:"commit,omitempty"`
 	Dirty          bool         `json:"uncommitted_changes,omitempty"`
+	LeftOut        bool         `json:"uncommitted_changes_left_out,omitempty"` // source: git
+	Adopting       bool         `json:"adopting,omitempty"`                     // the live release is another tool's
 	Changes        project.Diff `json:"changes"`
 	UploadBytes    int64        `json:"upload_bytes"`
 	Files          int          `json:"files"`
@@ -73,6 +75,14 @@ type Plan struct {
 	manifest project.Manifest
 	shared   []string
 	dir      string
+	export   string
+}
+
+// Discard removes the temporary folder of a plan made with source: git.
+func (p *Plan) Discard() {
+	if p != nil && p.export != "" {
+		_ = os.RemoveAll(p.export)
+	}
 }
 
 // RecipeSteps reports whether the recipe runs its own server commands.
@@ -326,18 +336,26 @@ func Scan(c *config.Config, dir string) (*project.Result, error) {
 			return nil, fmt.Errorf("the folder to publish, %s, is not there; run the build first", c.Publish)
 		}
 	}
-	return project.Scan(root, project.NewExcluder(c.Recipe, exclude, Shared(c)))
+	res, err := project.Scan(root, project.NewExcluder(c.Recipe, exclude, Shared(c)))
+	if err == nil && c.NodeModules {
+		err = needNodeFiles(res.Files)
+	}
+	return res, err
 }
 
 // newPlan compares the local project with one server.
 func (s *Session) newPlan(dir string, local *project.Result, state *State) *Plan {
 	c := s.Effective()
 	own := s.Hooks()
+	source := dir
+	if local.Export != "" {
+		source = local.Export
+	}
 	p := &Plan{
 		Target: s.Name, Server: s.Target.Address(), Path: s.Target.Path, Previous: state.Current,
 		Changes:        project.Compare(project.WithoutDatabases(s.Config.Recipe, state.Manifest), local.Files),
 		Files:          len(local.Files),
-		BeforeActivate: s.withBackup(append(append([]Command{}, recipeCommands(c, dir, state.Current != "")...), hooks(own.BeforeActivate)...)),
+		BeforeActivate: s.withBackup(append(append([]Command{}, recipeCommands(c, source, state.Current != "")...), hooks(own.BeforeActivate)...)),
 		AfterActivate:  append(append([]Command{}, s.refreshCommands()...), hooks(own.AfterActivate)...),
 		DeployFailed:   hooks(own.DeployFailed),
 		AfterRollback:  hooks(own.AfterRollback),
@@ -352,6 +370,11 @@ func (s *Session) newPlan(dir string, local *project.Result, state *State) *Plan
 		Method:         s.Target.Method,
 		FilesOnly:      s.Target.FilesOnly(),
 		dir:            local.Root,
+		export:         local.Export,
+		Adopting:       !s.Target.FilesOnly() && foreign(state.Current),
+	}
+	if c.NodeModules {
+		p.BeforeActivate = slices.Insert(p.BeforeActivate, 0, s.nodePackages())
 	}
 	p.Partial = state.Partial
 	// There is no live release to run these in before the first deploy.
@@ -366,6 +389,9 @@ func (s *Session) newPlan(dir string, local *project.Result, state *State) *Plan
 	}
 	slices.Sort(p.Changes.Changed)
 	p.Commit, p.Dirty = project.Git(dir)
+	if local.Export != "" {
+		p.Commit, p.Dirty, p.LeftOut = local.Commit, false, p.Dirty
+	}
 	p.Blocked = s.rules(dir, p.Commit, p.Dirty)
 	for _, list := range [][]string{p.Changes.Added, p.Changes.Changed} {
 		for _, f := range list {

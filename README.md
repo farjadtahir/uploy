@@ -185,6 +185,8 @@ For production, you can also set `branch`, `require_clean` and `database_backup`
 
 Some frameworks need a setting or two on the server first. See [framework setup](docs/configuration.md).
 
+Moving from Deployer or a similar tool? See [taking over a site](docs/configuration.md#take-over-a-site-from-another-tool). To deploy only what is committed, set [`source: git`](docs/configuration.md#deploy-the-current-commit).
+
 For Laravel over SSH, create the settings file with `uploy env edit <target>` before the first deploy and point your web server at `<path>/current/public`. For WordPress, run `uploy env edit <target>` to create `wp-config.php`, and point the web server at `<path>/current`.
 
 ## Configuration
@@ -338,6 +340,7 @@ Over SSH, the deploy folder on your server looks like this:
 |---|---|
 | `--dry-run` | Show what would happen and change nothing |
 | `--files` | List every changed file in a plan |
+| `--adopt` | Take over a site deployed by another tool, such as Deployer |
 | `--rollback-on-failure` | Roll back if the health check fails |
 | `--json` | Machine readable output |
 
@@ -402,6 +405,8 @@ Yes, as long as you keep passwords and tokens out of it. Use `${NAMES}` or `pass
 
 * Tested on Linux against local SSH, SFTP, FTP and FTPS servers. Automated SFTP tests also run on macOS.
 * Several servers were tested with two separate SSH servers on one Linux computer, not on two real machines.
+* Taking over a site from another tool was tested on local SSH servers laid out as Deployer leaves them. On a real Deployer site only `plan --adopt` has been run, not a deploy.
+* `node_modules: true` was tested with a stand in for npm. The same `npm ci` was run by hand for one real project on Linux with Node.js 24.
 * Notifications were tested against a local webhook, not against Slack.
 * Drupal, CakePHP, Craft CMS and Express apps were deployed, updated and rolled back on a local SSH server. A Yii 2 app was deployed and migrated, but its web pages could not be checked. Next.js and Nuxt have not been deployed.
 * cPanel API support has only been tested against a stand in built from cPanel's documentation.

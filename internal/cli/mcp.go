@@ -301,6 +301,7 @@ func (a *app) toolPlan(args map[string]string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer p.Discard()
 	return summary(p, c), nil
 }
 
@@ -341,6 +342,7 @@ func (a *app) toolDeploy(args map[string]string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer p.Discard()
 	if len(p.Blocked) > 0 {
 		return nil, blocked(p)
 	}
