@@ -1,5 +1,11 @@
 # Changes
 
+## 0.12.0 (not released)
+
+* New `source: git` deploys the current commit instead of the project folder, so ignored and uncommitted files are never uploaded.
+* New `node_modules: true` installs Node packages on the server for PHP sites that run Node programs.
+* New `--adopt` option takes over a site that Deployer or a similar tool deployed, and can roll back to its last release.
+
 ## 0.11.0 (not released)
 
 * New GitHub Action: `uses: farjadtahir/uploy@v0.11.0` deploys a target from your own workflow.

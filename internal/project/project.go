@@ -306,6 +306,10 @@ type Result struct {
 	Files    Manifest
 	Symlinks []string // skipped, they are not uploaded
 	Secrets  []string // held back on purpose
+
+	// Set when a commit was exported instead of reading the project folder.
+	Export string // the temporary folder
+	Commit string
 }
 
 // Scan hashes every deployable file under dir.

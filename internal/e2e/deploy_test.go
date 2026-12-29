@@ -230,3 +230,49 @@ func TestSSHLaravelDatabase(t *testing.T) {
 	s.uploy(t, project, "rollback", "staging", "--yes")
 	expect("a rollback", "newer")
 }
+
+// A site that Deployer made, taken over with a clean copy of the last commit.
+func TestSSHTakeOverFromGit(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("SSH deploys need a server with GNU mv")
+	}
+	s := start(t)
+	project, site := filepath.Join(s.root, "project"), filepath.Join(s.root, "site")
+	write(t, filepath.Join(site, "releases", "144", "index.html"), "theirs", 0o644)
+	if err := os.Symlink("releases/144", filepath.Join(site, "current")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(project, "uploy.yaml"), "project: e2e\nrecipe: static\nsource: git\nhooks:\n"+
+		"  build: ['cp \"$UPLOY_PROJECT_DIR/ignored.txt\" built.txt']\ntargets:\n  staging:\n    host: testbox\n    path: "+site+"\n", 0o644)
+	write(t, filepath.Join(project, ".gitignore"), "ignored.txt\n", 0o644)
+	write(t, filepath.Join(project, "index.html"), "committed", 0o644)
+	run(t, "git", "-C", project, "init", "-q")
+	run(t, "git", "-C", project, "add", "-A")
+	run(t, "git", "-C", project, "-c", "user.name=t", "-c", "user.email=t@t.test", "commit", "-q", "-m", "one")
+	write(t, filepath.Join(project, "index.html"), "edited", 0o644)
+	write(t, filepath.Join(project, "ignored.txt"), "from the build", 0o644)
+	tmp := filepath.Join(s.root, "tmp")
+	if err := os.Mkdir(tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.env = append(s.env, "TMPDIR="+tmp)
+
+	refused := exec.Command(s.binary, "deploy", "staging", "--yes")
+	refused.Dir, refused.Env, refused.WaitDelay = project, s.env, 5*time.Second
+	if out, err := refused.CombinedOutput(); err == nil || !strings.Contains(string(out), "--adopt") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	s.uploy(t, project, "deploy", "staging", "--adopt", "--yes")
+	for name, want := range map[string]string{"index.html": "committed", "built.txt": "from the build", "ignored.txt": ""} {
+		if got := read(t, filepath.Join(site, "current", name)); got != want {
+			t.Errorf("%s is %q, want %q", name, got, want)
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(tmp, "uploy-source-*")); len(left) != 0 {
+		t.Errorf("temporary folders were left behind: %v", left)
+	}
+	s.uploy(t, project, "rollback", "staging", "--yes")
+	if got := read(t, filepath.Join(site, "current", "index.html")); got != "theirs" {
+		t.Errorf("after the rollback the site is %q", got)
+	}
+}

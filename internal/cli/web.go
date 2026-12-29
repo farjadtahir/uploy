@@ -195,7 +195,9 @@ func (d *dashboard) plan(target string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return d.a.makePlan(c, s)
+	p, err := d.a.makePlan(c, s)
+	p.Discard() // only its description is shown
+	return p, err
 }
 
 func (d *dashboard) log(string) (any, error) {

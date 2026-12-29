@@ -29,7 +29,7 @@ type options struct {
 	port                                                                                          int
 	method                                                                                        string
 	json, noColor, quiet, yes, dryRun, files, noBuild, autoRollback, help, version                bool
-	allowPlain, noOpen                                                                            bool
+	allowPlain, noOpen, adopt                                                                     bool
 }
 
 type app struct {
@@ -91,7 +91,7 @@ func parse(args []string) (options, []string, error) {
 	fs.IntVar(&o.port, "port", 0, "")
 	for name, p := range map[string]*bool{"json": &o.json, "allow-plaintext": &o.allowPlain, "no-color": &o.noColor, "quiet": &o.quiet, "q": &o.quiet,
 		"yes": &o.yes, "y": &o.yes, "dry-run": &o.dryRun, "files": &o.files, "no-build": &o.noBuild,
-		"rollback-on-failure": &o.autoRollback, "help": &o.help, "h": &o.help, "version": &o.version, "no-open": &o.noOpen} {
+		"rollback-on-failure": &o.autoRollback, "help": &o.help, "h": &o.help, "version": &o.version, "no-open": &o.noOpen, "adopt": &o.adopt} {
 		fs.BoolVar(p, name, false, "")
 	}
 	// Everything after -- belongs to the command being run, flags included.
@@ -182,6 +182,7 @@ func explain(err error, a *app) (message, next string) {
 	var re *remote.Error
 	var locked *deploy.LockedError
 	var failed *deploy.FailedError
+	var other *deploy.ForeignError
 	target := "<target>"
 	if len(a.args) > 0 {
 		target = a.args[0]
@@ -194,6 +195,8 @@ func explain(err error, a *app) (message, next string) {
 	switch {
 	case errors.As(err, &p):
 		return p.message, p.next
+	case errors.As(err, &other):
+		return err.Error(), "If this is the right site, see what taking it over would do: uploy plan " + target + " --adopt"
 	case errors.As(err, &locked):
 		message = locked.Error()
 		if host != "" {
@@ -292,6 +295,9 @@ func (a *app) session(command string) (*config.Config, *deploy.Session, error) {
 // newSession adds a way to ask for an FTP password.
 func (a *app) newSession(c *config.Config, name string) (*deploy.Session, error) {
 	s, err := deploy.NewSession(c, name)
+	if err == nil {
+		s.Adopt = a.o.adopt
+	}
 	if err == nil && a.ui.Interactive() && !a.o.json && !a.o.quiet {
 		s.Password = func(account string) (string, error) { return a.ui.Secret("Password for " + account) }
 	}
@@ -322,6 +328,7 @@ func (a *app) help() {
 		{"--plan <id>", "Deploy only if the plan is still the same"},
 		{"--rollback-on-failure", "Roll back if the health check fails"},
 		{"--no-build", "Skip local build hooks"},
+		{"--adopt", "Take over a site that another tool deployed"},
 		{"--host <server>", "Pick one server for ssh or run"},
 		{"--on-push <branch>", "Make ci github deploy on each push"},
 		{"--json", "Machine readable output"},

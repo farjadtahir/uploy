@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -12,20 +13,39 @@ import (
 
 	"github.com/farjadtahir/uploy/internal/config"
 	"github.com/farjadtahir/uploy/internal/deploy"
+	"github.com/farjadtahir/uploy/internal/project"
 	"github.com/farjadtahir/uploy/internal/ui"
 )
 
 // makePlan builds the project, reads the server and compares the two.
-func (a *app) makePlan(c *config.Config, s *deploy.Session) (*deploy.Plan, error) {
+func (a *app) makePlan(c *config.Config, s *deploy.Session) (plan *deploy.Plan, err error) {
 	u := a.ui
 	if err := s.Authenticate(); err != nil {
 		return nil, err
 	}
-	dir := a.projectDir()
+	dir, err := filepath.Abs(a.projectDir())
+	if err != nil {
+		return nil, err
+	}
+	source, commit := dir, ""
+	if c.Source == "git" {
+		step := u.Step("Exporting the current commit")
+		source, commit, err = project.Export(a.ctx, dir)
+		if err != nil {
+			step.Fail()
+			return nil, err
+		}
+		step.Done(commit)
+		defer func() {
+			if plan == nil {
+				os.RemoveAll(source)
+			}
+		}()
+	}
 	if !a.o.noBuild {
 		for _, h := range s.Hooks().Build {
 			step := u.Step("Building " + u.Dim(ui.Clean(h)))
-			out, err := a.local(dir, h)
+			out, err := a.local(source, h, "UPLOY_PROJECT_DIR="+dir)
 			if err != nil {
 				step.Fail()
 				return nil, fail("Nothing was sent to the server. Fix the build and try again.",
@@ -35,10 +55,13 @@ func (a *app) makePlan(c *config.Config, s *deploy.Session) (*deploy.Plan, error
 		}
 	}
 	step := u.Step("Reading local files")
-	local, err := deploy.Scan(s.Effective(), dir)
+	local, err := deploy.Scan(s.Effective(), source)
 	if err != nil {
 		step.Fail()
 		return nil, err
+	}
+	if commit != "" {
+		local.Export, local.Commit = source, commit
 	}
 	if len(local.Files) == 0 {
 		step.Fail()
@@ -205,6 +228,17 @@ func (a *app) showPlan(p *deploy.Plan) {
 		u.Println()
 		u.Warn("These will be uploaded and may hold private data: " + ui.Clean(strings.Join(names, ", ")) + more + ". Add them to exclude to keep them here.")
 	}
+	if p.LeftOut {
+		u.Println()
+		u.Info(u.Dim("Uncommitted changes in your folder are not part of this deploy."))
+	}
+	if p.Adopting {
+		live := ui.Clean(p.Previous)
+		u.Println()
+		u.Warn("Release " + live + " was made by another tool, and UpLoy will take this site over.")
+		u.Println("    " + u.Dim("It uploads a complete new release beside the old ones, then moves the current link."))
+		u.Println("    " + u.Dim("The old releases stay, and you can roll back to "+live+". Stop deploying with the other tool."))
+	}
 	if n := len(p.Symlinks); n > 0 {
 		u.Println()
 		u.Warn(fmt.Sprintf("%s will not be uploaded, for example %s", ui.Plural(n, "local link"), ui.Clean(p.Symlinks[0])))
@@ -265,11 +299,16 @@ func (a *app) planCmd() error {
 	if err != nil {
 		return err
 	}
+	defer p.Discard()
 	if a.o.json {
 		return a.emit(p)
 	}
 	a.showPlan(p)
-	a.ui.Hint("Nothing was changed. Deploy this plan with: uploy deploy " + s.Name + " --plan " + p.ID)
+	adopt := ""
+	if p.Adopting && a.o.adopt {
+		adopt = " --adopt"
+	}
+	a.ui.Hint("Nothing was changed. Deploy this plan with: uploy deploy " + s.Name + adopt + " --plan " + p.ID)
 	a.ui.Println()
 	return nil
 }
@@ -334,6 +373,7 @@ func (a *app) deployCmd() error {
 	if err != nil {
 		return err
 	}
+	defer p.Discard()
 	if a.o.plan != "" && a.o.plan != p.ID {
 		return fail("Review the new plan with: uploy plan "+s.Name,
 			"the project or server changed since plan %s was made, so nothing was deployed", a.o.plan)
@@ -571,7 +611,10 @@ func (a *app) showWarnings(s *deploy.Session) {
 }
 
 func describe(r deploy.Release) string {
-	parts := []string{when(r.At)}
+	var parts []string
+	if r.At != "" {
+		parts = append(parts, when(r.At))
+	}
 	if r.Commit != "" {
 		parts = append(parts, r.Commit)
 	}

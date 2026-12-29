@@ -174,6 +174,56 @@ targets:
 
 A deploy that breaks a rule changes nothing. `uploy plan` shows what is wrong. Rules do not apply to rollback, so you can always go back. In GitHub Actions and GitLab the branch is read from the variables the service sets.
 
+## Deploy the current commit
+
+```yaml
+source: git
+```
+
+By default UpLoy deploys the project folder as it is, including files that git ignores. With `source: git` it exports the current commit to a temporary folder, and builds and uploads from there. Uncommitted, untracked and ignored files stay on your computer. Files marked `export-ignore` in `.gitattributes` are left out too.
+
+`build` hooks run in that folder, so it has no `node_modules` or `vendor`. Install them there, or link the ones you have. `UPLOY_PROJECT_DIR` is the full path of your project:
+
+```yaml
+hooks:
+  build: ["npm ci && npm run build"]
+  # faster, with the packages you already have:
+  # build: ['ln -s "$UPLOY_PROJECT_DIR/node_modules" node_modules && npm run build']
+```
+
+Settings that a build reads from an ignored file, such as `VITE_` values in `.env`, are not there either. Set them in the hook.
+
+Use `branch: main` on a target as well, because the commit you have checked out is the one deployed. `require_clean` is always met. Projects with git submodules are refused.
+
+## Node packages for a PHP site
+
+Some PHP sites run Node programs on the server, such as Puppeteer.
+
+```yaml
+node_modules: true
+```
+
+Over SSH, UpLoy runs `npm ci --omit=dev` on the server before the switch and links the result as `node_modules` in the release. It needs `package.json` and `package-lock.json`, and Node.js on the server. What the site needs at run time must be under `dependencies`.
+
+Packages are installed again only when `package-lock.json`, `.npmrc` or the Node.js version changes. Each version has its own folder in `.uploy/node`, so the live site keeps its packages during a deploy, and a rollback gets the ones it had. Folders that no release uses are removed.
+
+Only those files are copied for the install, so workspaces and local `file:` packages do not work.
+
+## Take over a site from another tool
+
+A site made by Deployer, Capistrano or a similar tool already has `releases`, `shared` and a `current` link. UpLoy stops when it finds one, until you say that it may continue:
+
+```sh
+uploy plan staging --adopt      # changes nothing
+uploy deploy staging --adopt    # only the first time
+```
+
+* The first release is uploaded in full, beside the old ones. Then the `current` link moves.
+* `shared` is used as it is. List every shared path the other tool had, except `node_modules` if you use the setting above.
+* `uploy rollback` can return to the release that was live before. UpLoy never deletes releases of the other tool, so remove them yourself when you no longer need them.
+* Permissions that the other tool set inside a release, such as ACLs on `bootstrap/cache`, are not copied. Add a `before_activate` hook if you need them.
+* The two tools do not see each other's locks. Stop using the other one for that site.
+
 ## Database backup
 
 ```yaml

@@ -89,6 +89,7 @@ func (s *Session) State(ctx context.Context) (*State, error) {
 		return nil, s.on(s, err)
 	}
 	for _, p := range s.peers {
+		p.Adopt = s.Adopt
 		other, err := p.state(ctx)
 		if err != nil {
 			return nil, s.on(p, err)
@@ -144,6 +145,7 @@ func (s *Session) NewPlan(dir string, local *project.Result, state *State) *Plan
 		p.others = append(p.others, q)
 		p.Servers = append(p.Servers, summary(q))
 		p.Partial = p.Partial || q.Partial
+		p.Adopting = p.Adopting || q.Adopting
 		if q.MissingEnv && !p.MissingEnv {
 			p.MissingEnv, p.SettingsFile, p.Server = true, q.SettingsFile, q.Server
 		}
@@ -201,7 +203,7 @@ func (s *Session) Rollback(ctx context.Context, id string) error {
 	if len(s.peers) == 0 {
 		return s.rollback(ctx, id)
 	}
-	if !idPattern.MatchString(id) {
+	if !namePattern.MatchString(id) {
 		return fmt.Errorf("%q is not a release name", id)
 	}
 	// Look everywhere first, so that nothing is switched when a server is away.

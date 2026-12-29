@@ -381,7 +381,9 @@ func (s *Session) prepare(ctx context.Context, p *Plan, id string) error {
 	dir := s.at("releases", id)
 	script := "set -e\n"
 	var stdin strings.Builder
-	if p.Previous != "" {
+	// A release from another tool has no file list, so files that are gone from
+	// the project could not be found in it. The new one is built from nothing.
+	if p.Previous != "" && !foreign(p.Previous) {
 		// Copy the live release, then drop what changed, so only changes are sent.
 		script += "cp -a " + s.at("releases", p.Previous) + "/. " + dir + "/\ncd " + dir + "\n"
 		drop := append(append([]string{}, p.Changes.Removed...), p.Changes.Changed...)
@@ -581,9 +583,20 @@ func (s *Session) activate(ctx context.Context, p *Plan, id string) error {
 	// always be listed and rolled back.
 	script := "set -e\ncat > " + file(".json") + "\n" +
 		"printf '%s\\n' " + remote.Quote(string(meta)) + " > " + file(".meta") + "\n" +
-		s.switchScript(id) + s.history("deploy", id)
+		s.adoptScript(p) + s.switchScript(id) + s.history("deploy", id)
 	_, err = s.Server.Run(ctx, script, strings.NewReader(string(manifest)))
 	return err
+}
+
+// adoptScript records the release another tool had live, so that it can be
+// rolled back to.
+func (s *Session) adoptScript(p *Plan) string {
+	if !foreign(p.Previous) {
+		return ""
+	}
+	meta, _ := json.Marshal(Release{ID: p.Previous, By: "another tool", Adopted: true})
+	file := s.at(".uploy", "manifests", p.Previous+".meta")
+	return "[ -f " + file + " ] || printf '%s\\n' " + remote.Quote(string(meta)) + " > " + file + "\n"
 }
 
 // rollback points one server's live link back at an earlier release.
@@ -591,7 +604,7 @@ func (s *Session) rollback(ctx context.Context, id string) error {
 	if s.Target.FilesOnly() {
 		return s.fileRollback(ctx, id)
 	}
-	if !idPattern.MatchString(id) {
+	if !namePattern.MatchString(id) {
 		return fmt.Errorf("%q is not a release name", id)
 	}
 	if err := s.pointAt(ctx, id); err != nil {
@@ -622,10 +635,14 @@ func (s *Session) prune(ctx context.Context) error {
 	current, _ := st.Find(st.Current)
 	script := ""
 	for i, r := range st.Releases {
-		if i < s.Config.Keep() || r.ID == st.Current || r.ID == current.Previous {
+		// UpLoy does not delete what another tool made.
+		if r.Adopted || i < s.Config.Keep() || r.ID == st.Current || r.ID == current.Previous {
 			continue
 		}
 		script += "rm -rf " + s.at("releases", r.ID) + " " + s.at(".uploy", "manifests", r.ID+".json") + " " + s.at(".uploy", "manifests", r.ID+".meta") + "\n"
+	}
+	if s.Config.NodeModules {
+		script += s.pruneNode()
 	}
 	if script == "" {
 		return nil
@@ -721,9 +738,10 @@ true`
 		folder += " (will be created)"
 	}
 	add("Deploy folder", v["writable"] == "1", folder, "no write access to "+s.Target.Path)
-	if s.Config.Recipe == "node" && RecipeSteps(s.Config) {
+	nodeApp := s.Config.Recipe == "node" && RecipeSteps(s.Config)
+	if nodeApp || s.Config.NodeModules {
 		add("Node.js", v["node"] != "", v["node"], "not found on the server")
-		if s.Target.Reload == "" {
+		if nodeApp && s.Target.Reload == "" {
 			items = append(items, CheckItem{Name: "Restart", OK: true, Warn: true, Detail: "set reload on this target, or the app keeps running the old version"})
 		}
 	}

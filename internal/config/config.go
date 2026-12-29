@@ -24,7 +24,9 @@ type Config struct {
 	Project      string             `yaml:"project"`
 	Recipe       string             `yaml:"recipe"`
 	KeepReleases int                `yaml:"keep_releases,omitempty"`
-	Publish      string             `yaml:"publish,omitempty"` // upload only this folder
+	Publish      string             `yaml:"publish,omitempty"`      // upload only this folder
+	Source       string             `yaml:"source,omitempty"`       // "git" deploys the current commit, not the folder
+	NodeModules  bool               `yaml:"node_modules,omitempty"` // install Node packages on the server
 	Backup       bool               `yaml:"database_backup,omitempty"`
 	Exclude      []string           `yaml:"exclude,omitempty"`
 	Shared       []string           `yaml:"shared,omitempty"`
@@ -295,6 +297,15 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("publish %q must be a folder inside the project, such as dist", p)
 		}
 	}
+	if c.Source != "" && c.Source != "git" {
+		return fmt.Errorf("source must be git or left out, not %q", c.Source)
+	}
+	if c.NodeModules && c.Recipe == "node" {
+		return errors.New("the node recipe already installs packages; remove node_modules")
+	}
+	if c.NodeModules && slices.Contains(c.Shared, "node_modules") {
+		return errors.New("node_modules: true manages that folder; remove node_modules from shared")
+	}
 	if c.Backup && c.Recipe != "laravel" && c.Recipe != "symfony" {
 		return errors.New("database_backup works with the laravel and symfony recipes; for others use a before_activate hook")
 	}
@@ -368,8 +379,8 @@ func (c *Config) Validate() error {
 		if t.FilesOnly() && c.HooksFor(t).OnServer() {
 			return fmt.Errorf("target %s uses %s, which cannot run the server hooks in this file", name, t.Method)
 		}
-		if t.FilesOnly() && (c.Backup || t.Reload != "") {
-			return fmt.Errorf("target %s uses %s, which cannot run database_backup or reload on the server", name, t.Method)
+		if t.FilesOnly() && (c.Backup || c.NodeModules || t.Reload != "") {
+			return fmt.Errorf("target %s uses %s, which cannot run database_backup, node_modules or reload on the server", name, t.Method)
 		}
 		if strings.ContainsAny(t.Reload+t.Branch, "\n\r\x00") {
 			return fmt.Errorf("target %s: reload and branch must each be a single line", name)
