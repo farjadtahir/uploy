@@ -25,11 +25,11 @@ import (
 var Version = "0.1.0-dev"
 
 type options struct {
-	config, confirm, plan, to, recipe, name, host, user, path, identity, approval, health string
-	port                                                                                  int
-	method                                                                                string
-	json, noColor, quiet, yes, dryRun, files, noBuild, autoRollback, help, version        bool
-	allowPlain, noOpen                                                                    bool
+	config, confirm, plan, to, recipe, name, host, user, path, identity, approval, health, onPush string
+	port                                                                                          int
+	method                                                                                        string
+	json, noColor, quiet, yes, dryRun, files, noBuild, autoRollback, help, version                bool
+	allowPlain, noOpen                                                                            bool
 }
 
 type app struct {
@@ -83,7 +83,7 @@ func parse(args []string) (options, []string, error) {
 	var o options
 	fs := flag.NewFlagSet("uploy", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	for name, p := range map[string]*string{"config": &o.config, "confirm": &o.confirm, "plan": &o.plan, "to": &o.to,
+	for name, p := range map[string]*string{"config": &o.config, "on-push": &o.onPush, "confirm": &o.confirm, "plan": &o.plan, "to": &o.to,
 		"recipe": &o.recipe, "method": &o.method, "name": &o.name, "host": &o.host, "user": &o.user, "path": &o.path,
 		"identity": &o.identity, "approval": &o.approval, "health-check": &o.health} {
 		fs.StringVar(p, name, "", "")
@@ -323,6 +323,7 @@ func (a *app) help() {
 		{"--rollback-on-failure", "Roll back if the health check fails"},
 		{"--no-build", "Skip local build hooks"},
 		{"--host <server>", "Pick one server for ssh or run"},
+		{"--on-push <branch>", "Make ci github deploy on each push"},
 		{"--json", "Machine readable output"},
 		{"--quiet, -q", "Errors only"},
 		{"--no-color", "Plain output (NO_COLOR also works)"},

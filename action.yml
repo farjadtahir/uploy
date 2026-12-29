@@ -1,0 +1,92 @@
+name: UpLoy deploy
+description: Deploy a target from uploy.yaml over SSH, SFTP, FTP or cPanel.
+author: Farjad Tahir
+branding:
+  icon: upload-cloud
+  color: blue
+
+inputs:
+  target:
+    description: The target in uploy.yaml to deploy.
+    required: true
+  ssh-private-key:
+    description: A key made only for deploys, without a passphrase. Leave empty for FTP and cPanel.
+    required: false
+  ssh-known-hosts:
+    description: The checked output of ssh-keyscan for every server.
+    required: false
+  confirm:
+    description: For a protected target, its name again.
+    required: false
+  rollback-on-failure:
+    description: Roll back if the health check fails.
+    required: false
+    default: "true"
+  working-directory:
+    description: The folder that holds uploy.yaml.
+    required: false
+    default: "."
+  version:
+    description: The UpLoy release to run.
+    required: false
+    default: "0.11.0"
+
+runs:
+  using: composite
+  steps:
+    # Inputs reach the scripts only as environment variables, so their text is
+    # never run as a command.
+    - name: Install UpLoy
+      shell: bash
+      env:
+        UPLOY_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        [[ "$UPLOY_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must look like 0.11.0"; exit 1; }
+        [ "$(uname -s)" = Linux ] || { echo "::error::this action needs a Linux runner"; exit 1; }
+        case "$(uname -m)" in
+          x86_64) arch=amd64 ;;
+          aarch64|arm64) arch=arm64 ;;
+          *) echo "::error::there is no UpLoy download for $(uname -m)"; exit 1 ;;
+        esac
+        dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/uploy.XXXXXX")
+        cd "$dir"
+        file="uploy_${UPLOY_VERSION}_linux_${arch}.tar.gz"
+        base="https://github.com/farjadtahir/uploy/releases/download/v${UPLOY_VERSION}"
+        curl -fsSLO "$base/$file"
+        curl -fsSLO "$base/SHA256SUMS"
+        grep " $file\$" SHA256SUMS | sha256sum -c -
+        tar -xzf "$file" ./uploy
+        echo "$dir" >> "$GITHUB_PATH"
+
+    - name: Set up SSH
+      shell: bash
+      env:
+        SSH_PRIVATE_KEY: ${{ inputs.ssh-private-key }}
+        SSH_KNOWN_HOSTS: ${{ inputs.ssh-known-hosts }}
+      run: |
+        set -euo pipefail
+        install -m 700 -d ~/.ssh
+        if [ -n "$SSH_PRIVATE_KEY" ]; then
+          # A runner of your own may already have a key. It is not replaced.
+          [ ! -e ~/.ssh/id_ed25519 ] || { echo "::error::~/.ssh/id_ed25519 already exists on this runner: leave ssh-private-key empty to use it"; exit 1; }
+          (umask 077; printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519)
+        fi
+        if [ -n "$SSH_KNOWN_HOSTS" ]; then
+          printf '%s\n' "$SSH_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+        fi
+
+    - name: Deploy
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        UPLOY_TARGET: ${{ inputs.target }}
+        UPLOY_CONFIRM: ${{ inputs.confirm }}
+        UPLOY_ROLLBACK: ${{ inputs.rollback-on-failure }}
+      run: |
+        set -euo pipefail
+        [[ "$UPLOY_TARGET" != -* ]] || { echo "::error::target cannot start with a dash"; exit 1; }
+        args=(deploy "$UPLOY_TARGET" --yes)
+        [ "$UPLOY_ROLLBACK" != true ] || args+=(--rollback-on-failure)
+        [ -z "$UPLOY_CONFIRM" ] || args+=(--confirm "$UPLOY_CONFIRM")
+        uploy "${args[@]}"

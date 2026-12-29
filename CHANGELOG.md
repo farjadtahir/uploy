@@ -1,6 +1,11 @@
 # Changes
 
-## 0.10.1 (not released)
+## 0.11.0 (not released)
+
+* New GitHub Action: `uses: farjadtahir/uploy@v0.11.0` deploys a target from your own workflow.
+* `uploy ci github <target> --on-push <branch>` deploys on every push. Protected targets are refused.
+
+## 0.10.1
 
 * The plan warns about database dumps, archives, `.npmrc` and `credentials.json` before they are uploaded. `id_ecdsa` and `id_dsa` keys are now never uploaded.
 * Fixed: the GitHub workflow written by `uploy ci` stored webhook addresses in unmasked variables. It now uses secrets.

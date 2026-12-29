@@ -18,7 +18,7 @@ for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 wi
     -o "$work/uploy$([ "$os" != windows ] || echo .exe)" ./cmd/uploy
   cp README.md SECURITY.md "$work/"
   [ ! -f LICENSE ] || cp LICENSE "$work/"
-  tar -czf "$out/uploy_${version}_${os}_${arch}.tar.gz" -C "$work" .
+  COPYFILE_DISABLE=1 tar --no-xattrs -czf "$out/uploy_${version}_${os}_${arch}.tar.gz" -C "$work" .
   rm -rf "$work"
 done
 go list -m all > "$out/dependencies.txt"

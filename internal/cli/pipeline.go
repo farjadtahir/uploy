@@ -13,7 +13,7 @@ import (
 )
 
 // latestRelease is what a development build writes into a pipeline.
-const latestRelease = "0.10.1"
+const latestRelease = "0.11.0"
 
 var (
 	releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
@@ -29,6 +29,7 @@ type pipeline struct {
 	variables      []string // ${NAMES} used by the target
 	hidden         []string // ${NAMES} in webhook addresses, stored as secrets
 	password       string   // variable holding the FTP password
+	onPush         string   // branch whose pushes deploy, if asked for
 }
 
 func newPipeline(c *config.Config, dir, name, version string) (*pipeline, error) {
@@ -76,6 +77,25 @@ func newPipeline(c *config.Config, dir, name, version string) (*pipeline, error)
 	return p, nil
 }
 
+// branchName allows ordinary git branch names, and nothing that would change
+// the meaning of the workflow file or match more than one branch.
+var branchName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]*$`)
+
+// deployOnPush lets a push start the deploy. Protected targets keep the manual
+// start, so that a merge cannot put them live.
+func (p *pipeline) deployOnPush(t *config.Target, branch string) error {
+	switch {
+	case !branchName.MatchString(branch):
+		return fail("Give one branch name, such as --on-push main.", "%q is not a branch name", branch)
+	case p.protected:
+		return fail("Start protected targets by hand, or choose another target.", "%s is protected, so a push will not deploy it", p.name)
+	case t.Branch != "" && t.Branch != branch:
+		return fail("Use --on-push "+t.Branch+", or change branch in uploy.yaml.", "%s only deploys from %s", p.name, t.Branch)
+	}
+	p.onPush = branch
+	return nil
+}
+
 func (p *pipeline) deploy() string {
 	cmd := "uploy deploy " + p.name + " --yes --rollback-on-failure"
 	if p.protected {
@@ -115,13 +135,22 @@ func (p *pipeline) github() string {
 			line("          %s", l)
 		}
 	}
-	line("# Written by UpLoy. Start it from the Actions tab.")
+	if p.onPush == "" {
+		line("# Written by UpLoy. Start it from the Actions tab.")
+	} else {
+		line("# Written by UpLoy. Runs on every push to %s, or from the Actions tab.", p.onPush)
+	}
 	line("name: Deploy %s", p.name)
 	line("on:")
 	line("  workflow_dispatch:")
-	line("  # To deploy on every push as well, add:")
-	line("  # push:")
-	line("  #   branches: [main]")
+	if p.onPush == "" {
+		line("  # To deploy on every push as well, add:")
+		line("  # push:")
+		line("  #   branches: [main]")
+	} else {
+		line("  push:")
+		line("    branches: [%q]", p.onPush)
+	}
 	line("permissions:")
 	line("  contents: read")
 	line("concurrency: deploy-%s", p.name)
@@ -238,7 +267,7 @@ func (p *pipeline) secrets() [][2]string {
 }
 
 func (a *app) ciCmd() error {
-	const usage = "Use: uploy ci github <target>  or  uploy ci gitlab <target>"
+	const usage = "Use: uploy ci github <target> [--on-push <branch>]  or  uploy ci gitlab <target>"
 	if len(a.args) != 2 || (a.args[0] != "github" && a.args[0] != "gitlab") {
 		return fail(usage, "say which service and which target")
 	}
@@ -251,6 +280,14 @@ func (a *app) ciCmd() error {
 	p, err := newPipeline(c, dir, name, Version)
 	if err != nil {
 		return err
+	}
+	if a.o.onPush != "" {
+		if service != "github" {
+			return fail(usage, "--on-push works with github only")
+		}
+		if err := p.deployOnPush(c.Targets[name], a.o.onPush); err != nil {
+			return err
+		}
 	}
 	file, text := filepath.Join(dir, ".github", "workflows", "deploy-"+name+".yml"), p.github()
 	include := ""
@@ -299,7 +336,11 @@ func (a *app) ciCmd() error {
 		u.KeyValues(rows)
 	}
 	u.Println()
-	u.Hint("Commit uploy.yaml and the new file, then start the pipeline by hand.")
+	if p.onPush == "" {
+		u.Hint("Commit uploy.yaml and the new file, then start the pipeline by hand.")
+	} else {
+		u.Hint("Store the settings above first: the next push to " + p.onPush + " deploys.")
+	}
 	u.Println()
 	if a.o.json {
 		return a.emit(map[string]any{"created": file, "secrets": p.secrets()})
