@@ -30,6 +30,17 @@ func Export(ctx context.Context, dir string) (folder, commit string, err error) 
 	if err != nil {
 		return "", "", fmt.Errorf("git could not read commit %s: %w", full, err)
 	}
+	// An export leaves submodules empty without saying so. The list is of this
+	// folder only, wherever in the repository it is.
+	tree, err := git("ls-tree", "-r", "-z", full).Output()
+	if err != nil {
+		return "", "", fmt.Errorf("git could not list commit %s: %w", full, err)
+	}
+	for _, entry := range strings.Split(string(tree), "\x00") {
+		if info, name, _ := strings.Cut(entry, "\t"); strings.HasPrefix(info, "160000 ") {
+			return "", "", fmt.Errorf("source: git cannot include git submodules, and this project has one at %q. Remove source: git to deploy the folder instead", name)
+		}
+	}
 	folder, err = os.MkdirTemp("", "uploy-source-")
 	if err != nil {
 		return "", "", err
@@ -66,13 +77,9 @@ func export(archive *exec.Cmd, folder string) error {
 		return errors.New(strings.TrimSpace(stderr.String()))
 	} else if unpacked != nil {
 		return unpacked
-	} else if err != nil {
+	} else {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(folder, ".gitmodules")); err == nil {
-		return errors.New("source: git cannot include git submodules, and this project has them. Remove source: git to deploy the folder instead")
-	}
-	return nil
 }
 
 func unpack(r io.Reader, folder string) error {

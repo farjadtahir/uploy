@@ -328,6 +328,7 @@ func (a *app) help() {
 		{"--plan <id>", "Deploy only if the plan is still the same"},
 		{"--rollback-on-failure", "Roll back if the health check fails"},
 		{"--no-build", "Skip local build hooks"},
+		{"--to <release>", "Pick the release to roll back to"},
 		{"--adopt", "Take over a site that another tool deployed"},
 		{"--host <server>", "Pick one server for ssh or run"},
 		{"--on-push <branch>", "Make ci github deploy on each push"},

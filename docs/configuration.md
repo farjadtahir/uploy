@@ -220,7 +220,7 @@ uploy deploy staging --adopt    # only the first time
 
 * The first release is uploaded in full, beside the old ones. Then the `current` link moves.
 * `shared` is used as it is. List every shared path the other tool had, except `node_modules` if you use the setting above.
-* `uploy rollback` can return to the release that was live before. UpLoy never deletes releases of the other tool, so remove them yourself when you no longer need them.
+* `uploy rollback` can return to the release that was live before. Later, use `--to` with its name, such as `uploy rollback staging --to 42`. UpLoy never deletes releases of the other tool, so remove them yourself when you no longer need them.
 * Permissions that the other tool set inside a release, such as ACLs on `bootstrap/cache`, are not copied. Add a `before_activate` hook if you need them.
 * The two tools do not see each other's locks. Stop using the other one for that site.
 
