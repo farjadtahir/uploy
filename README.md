@@ -67,14 +67,14 @@ Uploading files by hand is slow and easy to get wrong. A missed file or an overw
 
 ## Install
 
-Choose your computer. These commands download version 0.11.0.
+Choose your computer. These commands download version 0.12.0.
 
 <details open>
 <summary><b>macOS, Apple silicon</b></summary>
 
 ```sh
-curl -LO https://github.com/farjadtahir/uploy/releases/download/v0.11.0/uploy_0.11.0_darwin_arm64.tar.gz
-tar -xzf uploy_0.11.0_darwin_arm64.tar.gz ./uploy
+curl -LO https://github.com/farjadtahir/uploy/releases/download/v0.12.0/uploy_0.12.0_darwin_arm64.tar.gz
+tar -xzf uploy_0.12.0_darwin_arm64.tar.gz ./uploy
 sudo mv uploy /usr/local/bin/
 ```
 
@@ -84,8 +84,8 @@ sudo mv uploy /usr/local/bin/
 <summary><b>macOS, Intel</b></summary>
 
 ```sh
-curl -LO https://github.com/farjadtahir/uploy/releases/download/v0.11.0/uploy_0.11.0_darwin_amd64.tar.gz
-tar -xzf uploy_0.11.0_darwin_amd64.tar.gz ./uploy
+curl -LO https://github.com/farjadtahir/uploy/releases/download/v0.12.0/uploy_0.12.0_darwin_amd64.tar.gz
+tar -xzf uploy_0.12.0_darwin_amd64.tar.gz ./uploy
 sudo mv uploy /usr/local/bin/
 ```
 
@@ -97,8 +97,8 @@ sudo mv uploy /usr/local/bin/
 For x86 64 bit. On ARM, replace `amd64` with `arm64`.
 
 ```sh
-curl -LO https://github.com/farjadtahir/uploy/releases/download/v0.11.0/uploy_0.11.0_linux_amd64.tar.gz
-tar -xzf uploy_0.11.0_linux_amd64.tar.gz ./uploy
+curl -LO https://github.com/farjadtahir/uploy/releases/download/v0.12.0/uploy_0.12.0_linux_amd64.tar.gz
+tar -xzf uploy_0.12.0_linux_amd64.tar.gz ./uploy
 sudo mv uploy /usr/local/bin/
 ```
 
@@ -109,10 +109,10 @@ sudo mv uploy /usr/local/bin/
 
 **WSL (recommended, not yet tested).** Open your WSL terminal and follow the Linux steps. Keep your project and SSH key inside WSL.
 
-**Native (experimental).** Download `uploy_0.11.0_windows_amd64.tar.gz` or `uploy_0.11.0_windows_arm64.tar.gz` from [Releases](https://github.com/farjadtahir/uploy/releases), then in PowerShell:
+**Native (experimental).** Download `uploy_0.12.0_windows_amd64.tar.gz` or `uploy_0.12.0_windows_arm64.tar.gz` from [Releases](https://github.com/farjadtahir/uploy/releases), then in PowerShell:
 
 ```powershell
-tar -xzf uploy_0.11.0_windows_amd64.tar.gz ./uploy.exe
+tar -xzf uploy_0.12.0_windows_amd64.tar.gz ./uploy.exe
 ```
 
 Move `uploy.exe` to a folder on your `PATH`. SSH and SFTP also need the OpenSSH client. The Windows program has been built but never run, so try it on a test server first. Keep shell scripts with Unix line endings.
@@ -269,7 +269,7 @@ Add the UpLoy action to your own workflow:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: farjadtahir/uploy@v0.11.0
+- uses: farjadtahir/uploy@v0.12.0
   with:
     target: staging
     ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
