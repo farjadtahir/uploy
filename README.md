@@ -322,7 +322,7 @@ Over SSH, the deploy folder on your server looks like this:
 | `uploy check <target>` | Test the connection and server |
 | `uploy plan <target>` | See what a deploy would change |
 | `uploy deploy <target>` | Deploy, after you approve the plan |
-| `uploy rollback <target>` | Go back to the previous release |
+| `uploy rollback <target>` | Go back to the previous release, or to the one given with `--to` |
 | `uploy releases <target>` | Show what was deployed, and by whom |
 | `uploy unlock <target>` | Clear a lock left by an interrupted deploy |
 | `uploy env <target>` | List the server's settings, values hidden |

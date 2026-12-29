@@ -506,6 +506,12 @@ func (a *app) unhealthy(c *config.Config, s *deploy.Session, release string, p *
 }
 
 func (a *app) rollbackCmd() error {
+	// A release written without --to must not roll back to a different one.
+	if len(a.args) > 1 {
+		extra := ui.Clean(a.args[1])
+		return fail("To go back to a certain release: uploy rollback "+ui.Clean(a.args[0])+" --to "+extra,
+			"rollback does not understand %q", extra)
+	}
 	c, s, err := a.session("rollback")
 	if err != nil {
 		return err

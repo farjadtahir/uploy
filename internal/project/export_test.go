@@ -71,7 +71,20 @@ func TestExportRefusesWhatItCannotDeliver(t *testing.T) {
 	if _, _, err := Export(context.Background(), t.TempDir()); err == nil {
 		t.Error("a folder without git was exported")
 	}
-	if _, _, err := Export(context.Background(), repository(t, map[string]string{".gitmodules": "[submodule]"})); err == nil {
-		t.Error("submodules would be missing from the site, and nothing said so")
+	// A submodule is found at the top and below a project in a subfolder.
+	dir := repository(t, map[string]string{"app/a.php": "x"})
+	for _, args := range [][]string{
+		{"update-index", "--add", "--cacheinfo", "160000,1234567890123456789012345678901234567890,app/lib"},
+		{"-c", "user.name=t", "-c", "user.email=t@t.test", "commit", "-q", "-m", "two"},
+	} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git: %v %s", err, out)
+		}
+	}
+	for _, from := range []string{dir, filepath.Join(dir, "app")} {
+		if folder, _, err := Export(context.Background(), from); err == nil {
+			os.RemoveAll(folder)
+			t.Errorf("from %s a submodule would be missing from the site, and nothing said so", from)
+		}
 	}
 }

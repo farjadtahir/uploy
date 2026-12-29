@@ -5,8 +5,9 @@
 * New `source: git` deploys the current commit instead of the project folder, so ignored and uncommitted files are never uploaded.
 * New `node_modules: true` installs Node packages on the server for PHP sites that run Node programs.
 * New `--adopt` option takes over a site that Deployer or a similar tool deployed, and can roll back to its last release.
+* `uploy rollback` now refuses a release written without `--to`, instead of going back to the previous one.
 
-## 0.11.0 (not released)
+## 0.11.0
 
 * New GitHub Action: `uses: farjadtahir/uploy@v0.11.0` deploys a target from your own workflow.
 * `uploy ci github <target> --on-push <branch>` deploys on every push. Protected targets are refused.
