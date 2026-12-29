@@ -1,0 +1,21 @@
+# A Drupal site made with drupal/recommended-project.
+# Before the first deploy, create shared/web/sites/default/settings.php on the server.
+# Add Drush with: composer require drush/drush
+# Point the web server at /var/www/site/current/web
+project: site
+recipe: drupal
+# Remove these two lines if you do not use configuration import.
+hooks:
+  after_activate: ["vendor/bin/drush config:import --yes"]
+targets:
+  staging:
+    host: staging.example.com
+    user: deploy
+    path: /var/www/site
+    health_check: https://staging.example.com
+  production:
+    host: example.com
+    user: deploy
+    path: /var/www/site
+    health_check: https://example.com
+    approval: required

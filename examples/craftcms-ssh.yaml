@@ -1,0 +1,21 @@
+# A Craft CMS site on your own server.
+# Before the first deploy, run uploy env edit for each target.
+# Add your CRAFT_ settings, then run php craft install on the server once.
+# Point the web server at /var/www/site/current/web
+project: site
+recipe: craftcms
+# web/uploads is for assets. The other three are the recipe defaults:
+# a shared list replaces them, so keep them in it.
+shared: [.env, storage, web/cpresources, web/uploads]
+targets:
+  staging:
+    host: staging.example.com
+    user: deploy
+    path: /var/www/site
+    health_check: https://staging.example.com
+  production:
+    host: example.com
+    user: deploy
+    path: /var/www/site
+    health_check: https://example.com
+    approval: required

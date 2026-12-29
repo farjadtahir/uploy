@@ -159,7 +159,7 @@ It works like the other methods that only move files: no server commands, and fi
 
 ## Examples
 
-Ready files are in the `examples` folder.
+There is a ready [example file for every recipe](../examples/README.md).
 
 ## Protecting a target
 

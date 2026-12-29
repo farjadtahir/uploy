@@ -1,0 +1,18 @@
+# A Symfony app on your own server.
+# Before the first deploy, run uploy env edit for each target.
+# Give at least APP_ENV=prod, APP_SECRET and DATABASE_URL.
+# Point the web server at /var/www/shop/current/public
+project: shop
+recipe: symfony
+targets:
+  staging:
+    host: staging.example.com
+    user: deploy
+    path: /var/www/shop
+    health_check: https://staging.example.com
+  production:
+    host: example.com
+    user: deploy
+    path: /var/www/shop
+    health_check: https://example.com
+    approval: required

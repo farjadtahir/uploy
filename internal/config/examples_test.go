@@ -24,6 +24,21 @@ func TestExamplesAreValid(t *testing.T) {
 	}
 }
 
+func TestEveryRecipeHasAnExample(t *testing.T) {
+	files, _ := filepath.Glob("../../examples/*.yaml")
+	shown := map[string]bool{}
+	for _, f := range files {
+		if c, err := Load(f); err == nil {
+			shown[c.Recipe] = true
+		}
+	}
+	for _, recipe := range []string{"laravel", "symfony", "codeigniter", "drupal", "cakephp", "yii2", "craftcms", "wordpress", "php", "node", "static"} {
+		if !shown[recipe] {
+			t.Errorf("no example for %s", recipe)
+		}
+	}
+}
+
 func TestStatePathCannotBeTheRoot(t *testing.T) {
 	for _, bad := range []string{"/", "//", "/a/.."} {
 		c := &Config{Project: "p", Recipe: "static", Targets: map[string]*Target{

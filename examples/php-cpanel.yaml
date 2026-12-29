@@ -1,0 +1,13 @@
+# A PHP site on shared hosting, through the cPanel API. Experimental.
+# No commands run on the server, so run composer install on your computer first.
+# Set CPANEL_TOKEN to an API token, then run: uploy check live
+project: site
+recipe: php
+targets:
+  live:
+    method: cpanel
+    host: example.com
+    user: mycpaneluser
+    path: /home/mycpaneluser/public_html
+    password_env: CPANEL_TOKEN
+    approval: required

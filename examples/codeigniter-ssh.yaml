@@ -1,0 +1,19 @@
+# A CodeIgniter 4 app on your own server.
+# Before the first deploy, run uploy env edit for each target.
+# Set CI_ENVIRONMENT = production.
+# Point the web server at /var/www/shop/current/public
+# The web server user must be able to write to shared/writable.
+project: shop
+recipe: codeigniter
+targets:
+  staging:
+    host: staging.example.com
+    user: deploy
+    path: /var/www/shop
+    health_check: https://staging.example.com
+  production:
+    host: example.com
+    user: deploy
+    path: /var/www/shop
+    health_check: https://example.com
+    approval: required

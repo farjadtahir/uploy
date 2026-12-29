@@ -1,0 +1,18 @@
+# A WordPress site on your own server. The project holds the whole site.
+# Before the first deploy, run uploy env edit for each target.
+# That creates wp-config.php. The database is not deployed.
+# Point the web server at /var/www/blog/current
+project: blog
+recipe: wordpress
+targets:
+  staging:
+    host: staging.example.com
+    user: deploy
+    path: /var/www/blog
+    health_check: https://staging.example.com
+  production:
+    host: example.com
+    user: deploy
+    path: /var/www/blog
+    health_check: https://example.com
+    approval: required

@@ -1,0 +1,20 @@
+# A Node.js server app such as Express, NestJS, Next.js or Nuxt.
+# A process manager must run the app from /var/www/app/current
+# Your app must read .env itself, for example with dotenv.
+# Staging and production use separate servers here.
+project: app
+recipe: node
+targets:
+  staging:
+    host: staging.example.com
+    user: deploy
+    path: /var/www/app
+    health_check: https://staging.example.com
+    reload: pm2 startOrReload /var/www/app/current/ecosystem.config.js
+  production:
+    host: example.com
+    user: deploy
+    path: /var/www/app
+    health_check: https://example.com
+    reload: pm2 startOrReload /var/www/app/current/ecosystem.config.js
+    approval: required

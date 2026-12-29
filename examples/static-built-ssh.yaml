@@ -1,0 +1,20 @@
+# A Vue, React or other site that is built before upload.
+# Only the dist folder is uploaded. Create React App builds into build instead.
+# Point the web server at /var/www/site/current
+project: site
+recipe: static
+publish: dist
+hooks:
+  build: ["npm ci && npm run build"]
+targets:
+  staging:
+    host: staging.example.com
+    user: deploy
+    path: /var/www/site
+    health_check: https://staging.example.com
+  production:
+    host: example.com
+    user: deploy
+    path: /var/www/site
+    health_check: https://example.com
+    approval: required

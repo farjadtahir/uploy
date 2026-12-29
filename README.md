@@ -262,7 +262,7 @@ targets:
 
 A target can have its own `hooks`. See [Hooks](docs/configuration.md#hooks).
 
-Ready examples are in the [examples](examples) folder.
+There is a ready [example for every supported framework](examples/README.md).
 
 To check the whole file, including targets you are not using yet, run:
 
