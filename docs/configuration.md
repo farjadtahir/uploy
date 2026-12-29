@@ -238,16 +238,32 @@ The server needs `mysqldump` (or `mariadb-dump`) for MySQL and MariaDB, or `pg_d
 
 These copies sit on the same server as the database. They help you undo a bad migration, and they do not replace your regular backups.
 
-**Restoring is manual**, so that nothing overwrites data without you deciding to. Put the site in maintenance mode first. Anything written after the backup is lost, and tables created after it remain.
+### Restoring a backup
 
 ```sh
-# MySQL or MariaDB
-gunzip -c backups/RELEASE.sql.gz | mysql -u USER -p DATABASE
-# PostgreSQL, into an empty database
-gunzip -c backups/RELEASE.sql.gz | psql -U USER -d DATABASE
-# SQLite: replace the database file, and delete its -wal and -shm files
-gunzip -c backups/RELEASE.sqlite.gz > shared/database/database.sqlite
+uploy db backups staging                          # what is there
+uploy db restore staging                          # choose from a list
+uploy db restore staging --to 20261229-101500-000 # or name it
 ```
+
+A backup carries the name of the release it was taken for, and holds the data **from before that release changed it**.
+
+Restoring replaces the database, so everything written after the backup is lost. UpLoy therefore:
+
+* asks you to type the target's name, on every target. A script needs `--confirm <target>`. AI assistants cannot restore.
+* saves the current database first, as `before-restore-…`, and shows the command that undoes the restore. Three of these are kept.
+* puts a Laravel site in maintenance mode, and takes it out again afterwards. If a restore stops half way, the site stays down until you have checked it.
+* reads the whole backup before touching anything, and refuses one that is damaged or unfinished.
+
+Code does not change. Use `uploy rollback` for that.
+
+What differs between databases:
+
+* **PostgreSQL** restores in one transaction: it all works or nothing changes. Installed extensions are left as they are. Backups made by UpLoy 0.12 and earlier can only be restored by hand, into an empty database.
+* **MySQL and MariaDB** cannot undo table changes, so a restore that stops half way leaves a mix. Run it again, or restore the `before-restore-…` copy. Views and triggers become owned by the user in your settings.
+* **Tables made after the backup** are kept, and UpLoy names them. In PostgreSQL, their foreign keys to restored tables are removed.
+
+The server needs the `mysql` (or `mariadb`) client, or `psql`. SQLite needs the PHP `sqlite3` extension. With several servers, the database is restored through the first one.
 
 ## After the release changes
 
@@ -316,6 +332,49 @@ targets:
 ```
 
 Server hooks need SSH. For an SFTP or FTP target, turn shared server hooks off with empty lists.
+
+## Tasks and shared files
+
+A task is one or more commands with a name.
+
+```yaml
+tasks:
+  clear-cache: php artisan cache:clear
+  refresh:
+    - php artisan config:cache
+    - php artisan queue:restart
+hooks:
+  after_activate: ["@clear-cache"]   # a task used in a hook
+```
+
+```sh
+uploy task                        # list your tasks
+uploy task refresh staging        # run one in the live release
+uploy task refresh staging --dry-run
+```
+
+`uploy task` needs SSH. It stops at the first command that fails, goes to every server of the target, and on a protected target asks you to type its name. A task cannot call another task. In the `build` and `after_deploy_local` hooks, `@name` runs the task on your computer.
+
+To share tasks between projects, keep them in their own file and import it:
+
+```yaml
+# uploy.yaml
+import: [deploy/common.yaml]
+```
+
+```yaml
+# deploy/common.yaml
+tasks:
+  clear-cache: php artisan cache:clear
+hooks:
+  after_activate: ["@clear-cache"]
+exclude: ["*.log"]
+```
+
+* An imported file may hold `tasks`, `hooks`, `shared` and `exclude`, and nothing else. Servers, webhooks and approval rules stay in `uploy.yaml`.
+* Your `uploy.yaml` wins: its task or hook replaces an imported one of the same name. `exclude` lists are added together.
+* The file must be inside the project folder, and it is never uploaded.
+* If an imported file changes, run `uploy trust` again before an AI assistant may use the config.
 
 ## Several servers
 

@@ -30,12 +30,15 @@ type Config struct {
 	Backup       bool               `yaml:"database_backup,omitempty"`
 	Exclude      []string           `yaml:"exclude,omitempty"`
 	Shared       []string           `yaml:"shared,omitempty"`
+	Import       []string           `yaml:"import,omitempty"` // files with shared tasks and hooks
+	Tasks        map[string]Task    `yaml:"tasks,omitempty"`
 	RecipeSteps  *bool              `yaml:"recipe_steps,omitempty"`
 	Hooks        Hooks              `yaml:"hooks,omitempty"`
 	Notify       []Notify           `yaml:"notify,omitempty"`
 	Targets      map[string]*Target `yaml:"targets"`
 
 	comments yaml.CommentMap
+	written  *Config // as in the file, before imports and tasks
 }
 
 // Hooks are your own shell commands. Build and AfterDeployLocal run on this
@@ -273,6 +276,9 @@ func Load(file string) (*Config, error) {
 	if err := yaml.UnmarshalWithOptions(data, c, yaml.Strict(), yaml.CommentToMap(c.comments)); err != nil {
 		return nil, fmt.Errorf("%s has a mistake:\n%s", file, yaml.FormatError(err, false, true))
 	}
+	if err := c.assemble(file); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
 	if err := c.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
@@ -395,6 +401,16 @@ func (c *Config) Validate() error {
 	return nil
 }
 
+// TaskNames returns task names in a stable order.
+func (c *Config) TaskNames() []string {
+	names := make([]string, 0, len(c.Tasks))
+	for n := range c.Tasks {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
 // TargetNames returns target names in a stable order.
 func (c *Config) TargetNames() []string {
 	names := make([]string, 0, len(c.Targets))
@@ -494,7 +510,7 @@ func (c *Config) Save(file string) error {
 	if len(c.comments) > 0 {
 		opts = append(opts, yaml.WithComment(c.comments))
 	}
-	data, err := yaml.MarshalWithOptions(c, opts...)
+	data, err := yaml.MarshalWithOptions(c.forSaving(), opts...)
 	if err != nil {
 		return err
 	}

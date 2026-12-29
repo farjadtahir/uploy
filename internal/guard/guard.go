@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/farjadtahir/uploy/internal/config"
 )
 
 const (
@@ -56,10 +58,23 @@ func key(s string) string {
 
 var requestID = regexp.MustCompile(`^[a-f0-9]{12}$`)
 
+// fileHash covers the config and every file it imports.
 func fileHash(file string) (string, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return "", err
+	}
+	imports, err := config.ImportedFiles(file)
+	if err != nil {
+		return "", err
+	}
+	for _, name := range imports {
+		more, err := os.ReadFile(name)
+		if err != nil {
+			return "", err
+		}
+		part := sha256.Sum256(more)
+		data = append(append(data, 0), part[:]...)
 	}
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]), nil

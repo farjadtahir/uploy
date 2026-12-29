@@ -1,5 +1,13 @@
 # Changes
 
+## 0.13.0 (not released)
+
+* New `tasks`: name a command once, run it with `uploy task <name> <target>`, or use it in a hook as `@name`.
+* New `import`: share tasks, hooks, shared paths and exclusions between projects.
+* New `uploy db backups` and `uploy db restore`. The current database is saved before a restore.
+* New `uploy upgrade` installs the newest release after checking its checksum.
+* PostgreSQL backups are now written so that they can be restored over an existing database.
+
 ## 0.12.0
 
 * New `source: git` deploys the current commit instead of the project folder, so ignored and uncommitted files are never uploaded.

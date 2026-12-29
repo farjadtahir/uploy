@@ -37,7 +37,11 @@ func (a *app) trustCmd() error {
 	}
 	u := a.ui
 	u.Header("trust", c.Project)
-	u.KeyValues([][2]string{{"File", abs}})
+	files := [][2]string{{"File", abs}}
+	for _, name := range c.Import {
+		files = append(files, [2]string{"Imports", ui.Clean(name)})
+	}
+	u.KeyValues(files)
 	u.Println()
 	var rows [][]string
 	for _, n := range c.TargetNames() {
@@ -112,6 +116,9 @@ func (a *app) showCommands(c *config.Config) {
 		hooks = append(hooks, webhookShown(n.URL))
 	}
 	a.showList("Messages about deploys are sent to", hooks)
+	for _, name := range c.TaskNames() {
+		a.showList("Task "+name+", run with uploy task", c.Tasks[name])
+	}
 	for _, hook := range config.HookNames {
 		a.showList(hookTitles[hook], *c.Hooks.List(hook))
 	}

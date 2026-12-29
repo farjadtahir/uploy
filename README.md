@@ -136,7 +136,13 @@ Check which version you have, and read [what changed](CHANGELOG.md):
 uploy version
 ```
 
-**macOS, Linux and WSL.** This installs the newest release over the copy you use now. It checks the download first and may ask for your password.
+**From version 0.13.0**, UpLoy upgrades itself. It asks first, checks the download, and takes `--to <version>` if you want a particular one. If UpLoy is installed in a system folder, use `sudo uploy upgrade`.
+
+```sh
+uploy upgrade
+```
+
+**From an older version on macOS, Linux and WSL.** This installs the newest release over the copy you use now. It checks the download first and may ask for your password.
 
 ```sh
 (
@@ -163,7 +169,7 @@ hash -r
 uploy version
 ```
 
-**Windows.** Download the newest file from [Releases](https://github.com/farjadtahir/uploy/releases/latest) and replace your old `uploy.exe` with the one inside.
+**From an older version on Windows.** Download the newest file from [Releases](https://github.com/farjadtahir/uploy/releases/latest) and replace your old `uploy.exe` with the one inside.
 
 Your `uploy.yaml` and your releases on the server stay where they are. After you upgrade:
 
@@ -293,6 +299,24 @@ hooks:
 
 See [all seven hooks](docs/configuration.md#hooks).
 
+### Tasks and shared files: write it once
+
+Name a command once, run it by hand, or use it in any hook. `import` brings in tasks and hooks that several projects share:
+
+```yaml
+import: [deploy/common.yaml]
+tasks:
+  clear-cache: php artisan cache:clear
+hooks:
+  after_activate: ["@clear-cache"]
+```
+
+```sh
+uploy task clear-cache staging
+```
+
+See [tasks and shared files](docs/configuration.md#tasks-and-shared-files).
+
 ### Several servers and notifications
 
 ```yaml
@@ -373,6 +397,10 @@ Over SSH, the deploy folder on your server looks like this:
 | `uploy env edit` or `push <target>` | Change the settings file from your computer |
 | `uploy ssh <target>` | Open a shell in the live release |
 | `uploy run <target> -- <command>` | Run one command on the server |
+| `uploy task <name> <target>` | Run a task you named, or list them with `uploy task` |
+| `uploy db backups <target>` | List the database backups on the server |
+| `uploy db restore <target>` | Put one of those backups back |
+| `uploy upgrade` | Install the newest UpLoy |
 | `uploy ci github` or `gitlab <target>` | Write a deploy pipeline |
 | `uploy ui` | Open a view only dashboard on your computer |
 | `uploy mcp` | Let an AI assistant work with this project |
@@ -424,7 +452,7 @@ It is made to, over SFTP, FTPS, FTP or the cPanel API. It has not yet been teste
 <details>
 <summary><b>Does it deploy or undo my database?</b></summary>
 
-It does not copy your database. Over SSH, several recipes run your migrations. Rollback restores code only. `database_backup` saves a copy you can restore by hand.
+It does not copy your database. Over SSH, several recipes run your migrations. Rollback restores code only. With `database_backup`, UpLoy saves a copy before migrations and `uploy db restore` puts it back.
 
 </details>
 
@@ -457,7 +485,7 @@ Yes, as long as you keep passwords and tokens out of it. Use `${NAMES}` or `pass
 * A real WordPress site has been deployed to local test servers. New Laravel, Symfony, CodeIgniter and Vue apps have been deployed to local SSH servers, and Laravel over SFTP too.
 * The GitHub Action and CI pipeline steps were run locally, not yet on GitHub or GitLab.
 * Used in production on one site so far, over SSH. Not yet tested on a real shared host.
-* Rollback restores code only. It does not undo database changes. `database_backup` saves a copy you can restore by hand.
+* Rollback restores code only. It does not undo database changes. For that, use `database_backup` and `uploy db restore`.
 * Database backups were tested with Laravel and Symfony on SQLite, MariaDB and PostgreSQL, not with Oracle MySQL. Horizon restarting was not tested against a real Horizon site.
 * Ctrl+C stops the deploy, but a command already running on the server may finish.
 * Local symbolic links are not uploaded.
