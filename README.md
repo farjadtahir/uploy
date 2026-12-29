@@ -8,36 +8,26 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/farjadtahir/uploy" alt="Apache 2.0 license"></a>
 </p>
 
+<h3 align="center">Deploy your website with confidence: see every change before it goes live.</h3>
+
 <p align="center">
-  <a href="#install">Install</a> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#supported-projects">Projects</a> ·
-  <a href="#connection-methods">Connections</a> ·
-  <a href="#commands">Commands</a> ·
-  <a href="#deploy-with-github-actions">GitHub Actions</a> ·
-  <a href="#configuration">Configuration</a> ·
-  <a href="#ai-assistants">AI assistants</a>
+  A free, open source deployment tool for Laravel, WordPress, Symfony, PHP, Node.js and static sites.<br>
+  Works with your own server or shared hosting. Nothing to install on the server.
 </p>
 
-UpLoy is an open source deployment tool for web projects. It shows you exactly what will change, waits for your approval, then deploys. It ships as a single program with nothing extra to install on the server.
+<p align="center">
+  <a href="#install"><b>Install</b></a> ·
+  <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="docs/getting-started.md"><b>Guide</b></a> ·
+  <a href="#frequently-asked-questions"><b>FAQ</b></a> ·
+  <a href="#support-the-project"><b>Support</b></a>
+</p>
 
-> **Early release.** Try it on a staging server first.
+<p align="center">
+  <a href="https://ko-fi.com/B5Y52BKCTP"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="ko-fi"></a>
+</p>
 
-## Highlights
-
-| | |
-|---|---|
-| **Plan before apply** | See every added, changed and removed file, and every server command. |
-| **Safe releases** | Over SSH the live site switches in one step. |
-| **Rollback** | Return to an earlier release with one command. |
-| **Several servers** | Deploy to all of them and switch them together. |
-| **Notifications** | Tell Slack or your own webhook what happened. |
-| **Secrets stay home** | `.env` files, keys and certificates are never uploaded. |
-| **Protected targets** | Require a typed confirmation for production. |
-| **AI ready** | Assistants can plan and request a deploy. You approve it. |
-| **GitHub Actions and GitLab** | One command writes the pipeline for a target. |
-
-## See it in action
+> **Early release.** UpLoy is young. Try it on a staging server first, and see [what has been tested](#testing-and-limits).
 
 <p align="center">
   <img src="docs/terminal.svg" alt="UpLoy showing the changed files, then deploying to staging" width="90%">
@@ -45,36 +35,69 @@ UpLoy is an open source deployment tool for web projects. It shows you exactly w
 
 <p align="center"><sub>Output from a small static site on a local test server.</sub></p>
 
+## Why UpLoy?
+
+Uploading files by hand is slow and easy to get wrong. A missed file or an overwritten setting can take a site down. UpLoy does the same job in a repeatable way:
+
+1. **It shows you the plan.** Every added, changed and removed file, and every server command.
+2. **You approve it.** Nothing changes until you say yes.
+3. **It deploys safely.** Over SSH the new version goes live in one step.
+4. **You can go back.** One command returns to the previous release.
+
+| If you are | UpLoy gives you |
+|---|---|
+| **A developer** | Framework recipes, hooks, CI pipelines and JSON output |
+| **A freelancer or agency** | One tool for client sites, on a VPS or shared hosting |
+| **A team** | A history of who deployed what, deploy locks and protected production |
+| **A site owner** | A clear preview before anything changes, and a way back |
+
+## Features
+
+| | |
+|---|---|
+| 🔍 **Plan before apply** | Review files and commands first |
+| ⚡ **Safe releases** | The live site switches in one step over SSH |
+| ↩️ **Rollback** | Return to an earlier release with one command |
+| 🖥️ **Several servers** | Upload to all of them, then switch them together |
+| 🔒 **Secrets stay home** | `.env` files, keys and certificates are never uploaded |
+| 🛡️ **Protected targets** | Require a typed confirmation for production |
+| 🤖 **AI ready** | Assistants can plan and request a deploy, and you approve it |
+| 🔁 **CI ready** | A GitHub Action, and pipelines for GitHub and GitLab |
+| 🔔 **Notifications** | Send results to Slack or your own webhook |
+
 ## Install
 
-Download the file for your computer from [Releases](https://github.com/farjadtahir/uploy/releases). The examples use version 0.11.0.
-
-| Your computer | Status | File |
-|---|---|---|
-| macOS, Apple silicon | Supported | `uploy_0.11.0_darwin_arm64.tar.gz` |
-| macOS, Intel | Supported | `uploy_0.11.0_darwin_amd64.tar.gz` |
-| Linux, x86 64 bit | Supported | `uploy_0.11.0_linux_amd64.tar.gz` |
-| Linux, ARM 64 bit | Supported | `uploy_0.11.0_linux_arm64.tar.gz` |
-| Windows with WSL | Not yet tested | Use a Linux file |
-| Windows, x86 64 bit | Experimental, not yet tested | `uploy_0.11.0_windows_amd64.tar.gz` |
-| Windows, ARM 64 bit | Experimental, not yet tested | `uploy_0.11.0_windows_arm64.tar.gz` |
+Choose your computer. These commands download version 0.11.0.
 
 <details open>
-<summary><b>macOS</b></summary>
+<summary><b>macOS, Apple silicon</b></summary>
 
 ```sh
+curl -LO https://github.com/farjadtahir/uploy/releases/download/v0.11.0/uploy_0.11.0_darwin_arm64.tar.gz
 tar -xzf uploy_0.11.0_darwin_arm64.tar.gz ./uploy
 sudo mv uploy /usr/local/bin/
 ```
 
-The program is not signed. If macOS blocks it, run `xattr -d com.apple.quarantine /usr/local/bin/uploy`.
+</details>
+
+<details>
+<summary><b>macOS, Intel</b></summary>
+
+```sh
+curl -LO https://github.com/farjadtahir/uploy/releases/download/v0.11.0/uploy_0.11.0_darwin_amd64.tar.gz
+tar -xzf uploy_0.11.0_darwin_amd64.tar.gz ./uploy
+sudo mv uploy /usr/local/bin/
+```
 
 </details>
 
 <details>
 <summary><b>Linux</b></summary>
 
+For x86 64 bit. On ARM, replace `amd64` with `arm64`.
+
 ```sh
+curl -LO https://github.com/farjadtahir/uploy/releases/download/v0.11.0/uploy_0.11.0_linux_amd64.tar.gz
 tar -xzf uploy_0.11.0_linux_amd64.tar.gz ./uploy
 sudo mv uploy /usr/local/bin/
 ```
@@ -84,19 +107,25 @@ sudo mv uploy /usr/local/bin/
 <details>
 <summary><b>Windows</b></summary>
 
-**WSL (recommended).** Open your WSL terminal and follow the Linux steps. Keep your project and SSH key inside WSL.
+**WSL (recommended, not yet tested).** Open your WSL terminal and follow the Linux steps. Keep your project and SSH key inside WSL.
 
-**Native.** In PowerShell, from your downloads folder:
+**Native (experimental).** Download `uploy_0.11.0_windows_amd64.tar.gz` or `uploy_0.11.0_windows_arm64.tar.gz` from [Releases](https://github.com/farjadtahir/uploy/releases), then in PowerShell:
 
 ```powershell
 tar -xzf uploy_0.11.0_windows_amd64.tar.gz ./uploy.exe
 ```
 
-Move `uploy.exe` to a folder on your `PATH`. You also need the OpenSSH client for SSH and SFTP. The Windows program has been built but never run, so try it on a test server first. Keep shell scripts with Unix line endings.
+Move `uploy.exe` to a folder on your `PATH`. SSH and SFTP also need the OpenSSH client. The Windows program has been built but never run, so try it on a test server first. Keep shell scripts with Unix line endings.
 
 </details>
 
-To check a download, compare it with `SHA256SUMS` from the same release.
+Then check that it works:
+
+```sh
+uploy version
+```
+
+To verify a download, compare it with `SHA256SUMS` from the same release. The program is not signed. If you downloaded it with a browser and macOS blocks it, run `xattr -d com.apple.quarantine /usr/local/bin/uploy`.
 
 ## Quick start
 
@@ -107,6 +136,11 @@ uploy init              # detects the framework and asks a few questions
 uploy check staging     # tests the connection and server, changes nothing
 uploy plan staging      # shows what would change
 uploy deploy staging    # asks first, then deploys
+```
+
+That is your first deploy. Later, these help:
+
+```sh
 uploy rollback staging  # returns to the previous release
 uploy releases staging  # shows who deployed what, and when
 ```
@@ -192,7 +226,7 @@ uploy validate
 
 It reports unknown keys, wrong types and mistakes in any target, without connecting anywhere.
 
-### Scripts and CI
+### Scripts
 
 ```sh
 uploy plan staging --json
@@ -200,38 +234,55 @@ uploy deploy staging --plan <id> --yes
 uploy deploy production --confirm production --rollback-on-failure
 ```
 
+### Hooks: run your own commands
+
+Hooks run at fixed points of a deploy. Server hooks need SSH. This example puts a Laravel site in maintenance mode while it deploys:
+
+```yaml
+hooks:
+  before_deploy: ["php artisan down"]
+  after_activate: ["php artisan up"]
+  deploy_failed: ["php artisan up"]   # so a failure does not leave the site down
+```
+
+See [all seven hooks](docs/configuration.md#hooks).
+
+### Several servers and notifications
+
+```yaml
+targets:
+  production:
+    hosts: [web1.example.com, web2.example.com]
+    path: /var/www/shop
+    approval: required
+notify:
+  - url: ${SLACK_WEBHOOK_URL}
+```
+
+Both servers receive the release before either one switches. See [several servers](docs/configuration.md#several-servers) and [notifications](docs/configuration.md#notifications).
+
 ## Deploy with GitHub Actions
 
-Use the action (`uses: farjadtahir/uploy@v0.11.0`, see [the CI guide](docs/ci.md)), or let UpLoy write a full workflow.
+Add the UpLoy action to your own workflow:
 
-UpLoy writes the workflow for you. Run this in your project:
-
-```sh
-uploy ci github staging             # creates .github/workflows/deploy-staging.yml
-uploy ci github staging --dry-run   # shows it without creating the file
-uploy ci github staging --on-push main   # also deploys on every push to main
+```yaml
+- uses: actions/checkout@v5
+- uses: farjadtahir/uploy@v0.11.0
+  with:
+    target: staging
+    ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+    ssh-known-hosts: ${{ secrets.SSH_KNOWN_HOSTS }}
 ```
 
-1. Add what the command lists under **Settings > Secrets and variables > Actions** in your repository. For SSH that is:
-
-   | Secret | What it holds |
-   |---|---|
-   | `SSH_PRIVATE_KEY` | A key made only for deploys, without a passphrase |
-   | `SSH_KNOWN_HOSTS` | The output of `ssh-keyscan your.server` (add `-p` for another port), after you check it |
-
-2. Commit `uploy.yaml` and the new workflow, then push.
-3. Open the **Actions** tab, choose **Deploy staging** and select **Run workflow**.
-
-The workflow downloads a fixed UpLoy release, verifies its checksum, deploys, and rolls back if the health check fails. It runs only when you start it. To deploy on every push, add the `push` trigger shown in the file. To have a person approve each run, add required reviewers to the GitHub environment named after the target, where your plan allows it.
-
-Store webhook addresses for notifications as secrets too. For FTP, FTPS and cPanel targets, and for other `${NAMES}` used in `uploy.yaml`, see [Deploy from CI](docs/ci.md).
-
-## GitLab and dashboard
+Or let UpLoy write the whole workflow for you:
 
 ```sh
-uploy ci gitlab staging    # writes a GitLab pipeline
-uploy ui                   # opens a view only dashboard on your computer
+uploy ci github staging                  # start it by hand from the Actions tab
+uploy ci github staging --on-push main   # or also deploy on every push to main
+uploy ci gitlab staging                  # GitLab pipeline
 ```
+
+Protected targets cannot deploy on push. See [Deploy from CI](docs/ci.md) for secrets, inputs and approvals.
 
 ## AI assistants
 
@@ -277,7 +328,7 @@ Over SSH, the deploy folder on your server looks like this:
 | `uploy ssh <target>` | Open a shell in the live release |
 | `uploy run <target> -- <command>` | Run one command on the server |
 | `uploy ci github` or `gitlab <target>` | Write a deploy pipeline |
-| `uploy ui` | Open a view only dashboard |
+| `uploy ui` | Open a view only dashboard on your computer |
 | `uploy mcp` | Let an AI assistant work with this project |
 | `uploy trust` | Let the assistant use this config |
 | `uploy approve` | Approve what the assistant asked to do |
@@ -290,33 +341,6 @@ Over SSH, the deploy folder on your server looks like this:
 | `--rollback-on-failure` | Roll back if the health check fails |
 | `--json` | Machine readable output |
 
-## Run your own commands
-
-Hooks run at fixed points of a deploy. Server hooks need SSH. This example puts a Laravel site in maintenance mode while it deploys:
-
-```yaml
-hooks:
-  before_deploy: ["php artisan down"]
-  after_activate: ["php artisan up"]
-  deploy_failed: ["php artisan up"]   # so a failure does not leave the site down
-```
-
-See [all seven hooks](docs/configuration.md#hooks).
-
-## Several servers and notifications
-
-```yaml
-targets:
-  production:
-    hosts: [web1.example.com, web2.example.com]
-    path: /var/www/shop
-    approval: required
-notify:
-  - url: ${SLACK_WEBHOOK_URL}
-```
-
-Both servers receive the release before either one switches. See [several servers](docs/configuration.md#several-servers) and [notifications](docs/configuration.md#notifications).
-
 ## Security
 
 * Uses your own SSH client and never turns off host key checking.
@@ -327,7 +351,54 @@ Both servers receive the release before either one switches. See [several server
 
 See [Security](SECURITY.md) for the limits and how to report a problem.
 
+## Frequently asked questions
+
+<details>
+<summary><b>Is UpLoy free?</b></summary>
+
+Yes. It is open source under the Apache 2.0 license.
+
+</details>
+
+<details>
+<summary><b>Do I need to install anything on my server?</b></summary>
+
+No. UpLoy runs on your computer or in your CI pipeline. Your server still needs what your project needs, such as PHP or Node.js.
+
+</details>
+
+<details>
+<summary><b>Does it work on shared hosting?</b></summary>
+
+It is made to, over SFTP, FTPS, FTP or the cPanel API. It has not yet been tested on a real shared host. Server commands need SSH.
+
+</details>
+
+<details>
+<summary><b>Does it deploy or undo my database?</b></summary>
+
+It does not copy your database. Over SSH, several recipes run your migrations. Rollback restores code only. `database_backup` saves a copy you can restore by hand.
+
+</details>
+
+<details>
+<summary><b>What happens if a deploy fails?</b></summary>
+
+UpLoy tells you where it stopped and whether the live site changed. Over SSH, the earlier releases stay on the server.
+
+</details>
+
+<details>
+<summary><b>Is it safe to commit uploy.yaml?</b></summary>
+
+Yes, as long as you keep passwords and tokens out of it. Use `${NAMES}` or `password_env` to read them from your environment.
+
+</details>
+
 ## Testing and limits
+
+<details>
+<summary><b>Read what has and has not been tested</b></summary>
 
 * Tested on Linux against local SSH, SFTP, FTP and FTPS servers. Automated SFTP tests also run on macOS.
 * Several servers were tested with two separate SSH servers on one Linux computer, not on two real machines.
@@ -335,12 +406,14 @@ See [Security](SECURITY.md) for the limits and how to report a problem.
 * Drupal, CakePHP, Craft CMS and Express apps were deployed, updated and rolled back on a local SSH server. A Yii 2 app was deployed and migrated, but its web pages could not be checked. Next.js and Nuxt have not been deployed.
 * cPanel API support has only been tested against a stand in built from cPanel's documentation.
 * A real WordPress site has been deployed to local test servers. New Laravel, Symfony, CodeIgniter and Vue apps have been deployed to local SSH servers, and Laravel over SFTP too.
-* The CI pipeline steps were run locally, not yet on GitHub or GitLab.
+* The GitHub Action and CI pipeline steps were run locally, not yet on GitHub or GitLab.
 * Not yet tested on a real shared host or a production site.
 * Rollback restores code only. It does not undo database changes. `database_backup` saves a copy you can restore by hand.
 * Database backups were tested with Laravel and Symfony on SQLite, MariaDB and PostgreSQL, not with Oracle MySQL. Horizon restarting was not tested against a real Horizon site.
 * Ctrl+C stops the deploy, but a command already running on the server may finish.
 * Local symbolic links are not uploaded.
+
+</details>
 
 ## Documentation
 
@@ -352,12 +425,24 @@ See [Security](SECURITY.md) for the limits and how to report a problem.
 * [Contributing](CONTRIBUTING.md)
 * [Security](SECURITY.md)
 
-## Build from source
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. [Open an issue](https://github.com/farjadtahir/uploy/issues) or read [Contributing](CONTRIBUTING.md). Report security problems [privately](SECURITY.md).
 
 ```sh
 go test ./...
 go build -o uploy ./cmd/uploy
 ```
+
+## Support the project
+
+If UpLoy saves you time:
+
+* ⭐ **Star this repository.** It helps other developers find it.
+* 💬 **Tell us how it went**, especially on a real server or shared host.
+* ☕ **Buy me a coffee** to support the work.
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/B5Y52BKCTP)
 
 ## License
 
