@@ -17,6 +17,7 @@
 
 <p align="center">
   <a href="#install"><b>Install</b></a> ·
+  <a href="#upgrade"><b>Upgrade</b></a> ·
   <a href="#quick-start"><b>Quick start</b></a> ·
   <a href="docs/getting-started.md"><b>Guide</b></a> ·
   <a href="#frequently-asked-questions"><b>FAQ</b></a> ·
@@ -126,6 +127,49 @@ uploy version
 ```
 
 To verify a download, compare it with `SHA256SUMS` from the same release. The program is not signed. If you downloaded it with a browser and macOS blocks it, run `xattr -d com.apple.quarantine /usr/local/bin/uploy`.
+
+## Upgrade
+
+Check which version you have, and read [what changed](CHANGELOG.md):
+
+```sh
+uploy version
+```
+
+**macOS, Linux and WSL.** This installs the newest release over the copy you use now. It checks the download first and may ask for your password.
+
+```sh
+(
+  set -e
+  cd "$(mktemp -d)"
+  latest=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/farjadtahir/uploy/releases/latest)
+  version=${latest##*/v}
+  os=$(uname -s | tr '[:upper:]' '[:lower:]')
+  arch=$(uname -m)
+  case "$arch" in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; esac
+  file=uploy_${version}_${os}_${arch}.tar.gz
+  base=https://github.com/farjadtahir/uploy/releases/download/v$version
+  curl -fLO "$base/$file"
+  curl -fLO "$base/SHA256SUMS"
+  if command -v shasum >/dev/null; then
+    grep "$file" SHA256SUMS | shasum -a 256 -c -
+  else
+    grep "$file" SHA256SUMS | sha256sum -c -
+  fi
+  tar -xzf "$file" ./uploy
+  sudo mv uploy "$(command -v uploy || echo /usr/local/bin/uploy)"
+)
+hash -r
+uploy version
+```
+
+**Windows.** Download the newest file from [Releases](https://github.com/farjadtahir/uploy/releases/latest) and replace your old `uploy.exe` with the one inside.
+
+Your `uploy.yaml` and your releases on the server stay where they are. After you upgrade:
+
+* **Still seeing the old version?** Run `which -a uploy` to find other copies, and remove them.
+* **AI assistants.** Restart the assistant so that it starts the new program.
+* **CI pipelines.** They stay on the version written in the file. Change it there, for example `farjadtahir/uploy@v0.12.0` in GitHub Actions.
 
 ## Quick start
 
