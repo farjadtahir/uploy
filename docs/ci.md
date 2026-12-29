@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: farjadtahir/uploy@v0.11.0
+      - uses: farjadtahir/uploy@v0.12.0
         with:
           target: staging
           ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}

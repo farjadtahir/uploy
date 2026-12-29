@@ -1,6 +1,6 @@
 # Changes
 
-## 0.12.0 (not released)
+## 0.12.0
 
 * New `source: git` deploys the current commit instead of the project folder, so ignored and uncommitted files are never uploaded.
 * New `node_modules: true` installs Node packages on the server for PHP sites that run Node programs.
